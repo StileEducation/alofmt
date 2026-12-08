@@ -8,15 +8,15 @@ application do
                 in ['POST', %r{\A/books/(?<id>[^/]+)/loans\z} => match]
                     create_loan(match[:id], body)
                 in [
-                          'PATCH',
-                          %r{\A/libraries/(?<library>[^/]+)/books/(?<book>[^/]+)\z} => match
-                      ]
+                       'PATCH',
+                       %r{\A/libraries/(?<library>[^/]+)/books/(?<book>[^/]+)\z} => match
+                   ]
                     update_book(match[:library], match[:book], body)
                 in [
-                          'GET',
-                          %r{\A/libraries/(?<library>[^/]+)/shelves/(?<shelf>\d+)/books\z} =>
-                              match
-                      ]
+                       'GET',
+                       %r{\A/libraries/(?<library>[^/]+)/shelves/(?<shelf>\d+)/books\z} =>
+                           match
+                   ]
                     list_books(match[:library], match[:shelf].to_i)
                 in ['DELETE', %r{\A/books/(?<id>[^/]+)\z} => match]
                     delete_book(match[:id])

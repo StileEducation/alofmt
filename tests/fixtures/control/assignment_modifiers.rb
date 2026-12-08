@@ -92,7 +92,7 @@ def foo
         ) if aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa &&
         bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
     if aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa &&
-              bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+           bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
         return x
     end
     if x

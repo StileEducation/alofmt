@@ -1,15 +1,6 @@
 //! Formatting for definitions: `def`, `class`, `module`, `class << self`,
 //! lambdas, parameter lists (method, block, and lambda), `undef` and `alias`.
 
-use ruby_prism::{
-    AliasGlobalVariableNode, AliasMethodNode, BlockLocalVariableNode, BlockParameterNode, BlockParametersNode,
-    ClassNode, DefNode, ForwardingParameterNode, ItParametersNode, KeywordRestParameterNode, LambdaNode, ModuleNode,
-    MultiTargetNode, NoKeywordsParameterNode, Node, NumberedParametersNode, OptionalKeywordParameterNode,
-    OptionalParameterNode, ParametersNode, RequiredKeywordParameterNode, RequiredParameterNode, RestParameterNode,
-    SingletonClassNode, UndefNode,
-};
-
-use super::Formatter;
 use crate::doc::{HARD, SOFT, SPACE};
 
 /// How a parameter list separates its entries.
@@ -23,7 +14,7 @@ enum Separator {
     Flat,
 }
 
-fn separator(f: &mut Formatter<'_>, separator: Separator) {
+fn separator(f: &mut crate::format::Formatter<'_>, separator: Separator) {
     f.b.text(",");
     match separator {
         Separator::Breakable => f.b.line(SPACE),
@@ -32,7 +23,7 @@ fn separator(f: &mut Formatter<'_>, separator: Separator) {
 }
 
 /// `(` entries `)` that break one per line, indented, when they overflow.
-fn breakable_parens(f: &mut Formatter<'_>, entries: impl FnOnce(&mut Formatter<'_>)) {
+fn breakable_parens(f: &mut crate::format::Formatter<'_>, entries: impl FnOnce(&mut crate::format::Formatter<'_>)) {
     f.group(|f| {
         f.b.text("(");
         f.indent(|f| {
@@ -44,14 +35,17 @@ fn breakable_parens(f: &mut Formatter<'_>, entries: impl FnOnce(&mut Formatter<'
     });
 }
 
-pub fn alias_global_variable_node(f: &mut Formatter<'_>, node: &AliasGlobalVariableNode<'_>) {
+pub fn alias_global_variable_node(
+    f: &mut crate::format::Formatter<'_>,
+    node: &ruby_prism::AliasGlobalVariableNode<'_>,
+) {
     f.b.text("alias ");
     f.node(&node.new_name());
     f.b.text(" ");
     f.node(&node.old_name());
 }
 
-pub fn alias_method_node(f: &mut Formatter<'_>, node: &AliasMethodNode<'_>) {
+pub fn alias_method_node(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::AliasMethodNode<'_>) {
     f.b.text("alias ");
     method_name(f, &node.new_name());
     f.b.text(" ");
@@ -60,23 +54,22 @@ pub fn alias_method_node(f: &mut Formatter<'_>, node: &AliasMethodNode<'_>) {
 
 /// A method name in `alias`/`undef`: a bare or `:`-prefixed symbol prints
 /// as the bare name; anything quoted or interpolated prints as a symbol.
-fn method_name(f: &mut Formatter<'_>, name: &Node<'_>) {
+fn method_name(f: &mut crate::format::Formatter<'_>, name: &ruby_prism::Node<'_>) {
     if let Some(symbol) = name.as_symbol_node() {
         let bare = symbol.opening_loc().is_none_or(|opening| f.slice(&opening) == ":");
         if bare {
-            let value = symbol.value_loc().expect("bare symbol has a value");
-            f.text_of(&value);
+            f.text_of(&symbol.content_loc());
             return;
         }
     }
     f.node(name);
 }
 
-pub fn block_local_variable_node(f: &mut Formatter<'_>, node: &BlockLocalVariableNode<'_>) {
+pub fn block_local_variable_node(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::BlockLocalVariableNode<'_>) {
     f.text_of(&node.location());
 }
 
-pub fn block_parameter_node(f: &mut Formatter<'_>, node: &BlockParameterNode<'_>) {
+pub fn block_parameter_node(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::BlockParameterNode<'_>) {
     f.b.text("&");
     if let Some(name) = node.name_loc() {
         f.text_of(&name);
@@ -86,7 +79,7 @@ pub fn block_parameter_node(f: &mut Formatter<'_>, node: &BlockParameterNode<'_>
 /// `|a, b; c|` on a block, or `(a, b; c)` on a lambda, told apart by the
 /// opening delimiter. A lambda's parameters break like a method's; a
 /// block's stay on the block's opening line.
-pub fn block_parameters_node(f: &mut Formatter<'_>, node: &BlockParametersNode<'_>) {
+pub fn block_parameters_node(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::BlockParametersNode<'_>) {
     let pipes = node.opening_loc().is_some_and(|opening| f.slice(&opening) == "|");
     if pipes {
         f.b.text("|");
@@ -97,7 +90,11 @@ pub fn block_parameters_node(f: &mut Formatter<'_>, node: &BlockParametersNode<'
     }
 }
 
-fn block_parameters_contents(f: &mut Formatter<'_>, node: &BlockParametersNode<'_>, separator: Separator) {
+fn block_parameters_contents(
+    f: &mut crate::format::Formatter<'_>,
+    node: &ruby_prism::BlockParametersNode<'_>,
+    separator: Separator,
+) {
     if let Some(parameters) = node.parameters() {
         parameter_list(f, &parameters, separator);
     }
@@ -109,11 +106,11 @@ fn block_parameters_contents(f: &mut Formatter<'_>, node: &BlockParametersNode<'
     }
 }
 
-fn has_parameters_or_locals(node: &BlockParametersNode<'_>) -> bool {
+fn has_parameters_or_locals(node: &ruby_prism::BlockParametersNode<'_>) -> bool {
     node.parameters().is_some() || !node.locals().is_empty()
 }
 
-pub fn class_node(f: &mut Formatter<'_>, node: &ClassNode<'_>) {
+pub fn class_node(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::ClassNode<'_>) {
     f.b.text("class ");
     f.node(&node.constant_path());
     if let Some(superclass) = node.superclass() {
@@ -125,7 +122,7 @@ pub fn class_node(f: &mut Formatter<'_>, node: &ClassNode<'_>) {
     f.b.text("end");
 }
 
-pub fn def_node(f: &mut Formatter<'_>, node: &DefNode<'_>) {
+pub fn def_node(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::DefNode<'_>) {
     f.b.text("def ");
     if let Some(receiver) = node.receiver() {
         f.node(&receiver);
@@ -159,7 +156,11 @@ pub fn def_node(f: &mut Formatter<'_>, node: &DefNode<'_>) {
 /// their own lines (own-line comments in an empty body included); a body
 /// with `rescue`/`ensure` clauses is a `BeginNode` that lays itself out,
 /// clauses at the keyword's own indentation.
-fn definition_body(f: &mut Formatter<'_>, body: Option<Node<'_>>, parent: &Node<'_>) {
+fn definition_body(
+    f: &mut crate::format::Formatter<'_>,
+    body: Option<ruby_prism::Node<'_>>,
+    parent: &ruby_prism::Node<'_>,
+) {
     match body {
         Some(body) => match body.as_statements_node() {
             Some(statements) => f.body_of(Some(statements), parent),
@@ -169,13 +170,19 @@ fn definition_body(f: &mut Formatter<'_>, body: Option<Node<'_>>, parent: &Node<
     }
 }
 
-pub fn forwarding_parameter_node(f: &mut Formatter<'_>, _node: &ForwardingParameterNode<'_>) {
+pub fn forwarding_parameter_node(
+    f: &mut crate::format::Formatter<'_>,
+    _node: &ruby_prism::ForwardingParameterNode<'_>,
+) {
     f.b.text("...");
 }
 
-pub fn it_parameters_node(_f: &mut Formatter<'_>, _node: &ItParametersNode<'_>) {}
+pub fn it_parameters_node(_f: &mut crate::format::Formatter<'_>, _node: &ruby_prism::ItParametersNode<'_>) {}
 
-pub fn keyword_rest_parameter_node(f: &mut Formatter<'_>, node: &KeywordRestParameterNode<'_>) {
+pub fn keyword_rest_parameter_node(
+    f: &mut crate::format::Formatter<'_>,
+    node: &ruby_prism::KeywordRestParameterNode<'_>,
+) {
     f.b.text("**");
     if let Some(name) = node.name_loc() {
         f.text_of(&name);
@@ -184,7 +191,7 @@ pub fn keyword_rest_parameter_node(f: &mut Formatter<'_>, node: &KeywordRestPara
 
 /// `-> { }` / `->(a) { }`, with `do`/`end` whenever the group breaks. The
 /// source's own choice of delimiters is ignored, as is an empty `()`.
-pub fn lambda_node(f: &mut Formatter<'_>, node: &LambdaNode<'_>) {
+pub fn lambda_node(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::LambdaNode<'_>) {
     f.group(|f| {
         f.b.text("->");
         // A comment on the opener line (`-> do # c`, `->(a) { # c`) heads
@@ -234,7 +241,7 @@ pub fn lambda_node(f: &mut Formatter<'_>, node: &LambdaNode<'_>) {
     });
 }
 
-pub fn module_node(f: &mut Formatter<'_>, node: &ModuleNode<'_>) {
+pub fn module_node(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::ModuleNode<'_>) {
     f.b.text("module ");
     f.node(&node.constant_path());
     definition_body(f, node.body(), &node.as_node());
@@ -242,19 +249,30 @@ pub fn module_node(f: &mut Formatter<'_>, node: &ModuleNode<'_>) {
     f.b.text("end");
 }
 
-pub fn no_keywords_parameter_node(f: &mut Formatter<'_>, _node: &NoKeywordsParameterNode<'_>) {
+pub fn no_keywords_parameter_node(
+    f: &mut crate::format::Formatter<'_>,
+    _node: &ruby_prism::NoKeywordsParameterNode<'_>,
+) {
     f.b.text("**nil");
 }
 
-pub fn numbered_parameters_node(_f: &mut Formatter<'_>, _node: &NumberedParametersNode<'_>) {}
+pub fn no_block_parameter_node(f: &mut crate::format::Formatter<'_>, _node: &ruby_prism::NoBlockParameterNode<'_>) {
+    f.b.text("&nil");
+}
 
-pub fn optional_keyword_parameter_node(f: &mut Formatter<'_>, node: &OptionalKeywordParameterNode<'_>) {
+pub fn numbered_parameters_node(_f: &mut crate::format::Formatter<'_>, _node: &ruby_prism::NumberedParametersNode<'_>) {
+}
+
+pub fn optional_keyword_parameter_node(
+    f: &mut crate::format::Formatter<'_>,
+    node: &ruby_prism::OptionalKeywordParameterNode<'_>,
+) {
     f.text_of(&node.name_loc());
     f.b.text(" ");
     f.node(&node.value());
 }
 
-pub fn optional_parameter_node(f: &mut Formatter<'_>, node: &OptionalParameterNode<'_>) {
+pub fn optional_parameter_node(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::OptionalParameterNode<'_>) {
     f.text_of(&node.name_loc());
     f.b.text(" = ");
     f.node(&node.value());
@@ -262,21 +280,21 @@ pub fn optional_parameter_node(f: &mut Formatter<'_>, node: &OptionalParameterNo
 
 /// Method parameters, always parenthesised, one per line when they overflow
 /// and never with a trailing comma. Block and lambda parameter lists reuse
-/// the entries through [`BlockParametersNode`].
-pub fn parameters_node(f: &mut Formatter<'_>, node: &ParametersNode<'_>) {
+/// the entries through [`BlockParametersNode`](ruby_prism::BlockParametersNode).
+pub fn parameters_node(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::ParametersNode<'_>) {
     breakable_parens(f, |f| parameter_list(f, node, Separator::Breakable));
 }
 
 /// Every parameter in source order. Prism stores them by kind, so the
 /// order is recovered from their offsets. A bare trailing comma (`|a,|`)
 /// is an implicit rest and prints as just the comma.
-fn parameter_list(f: &mut Formatter<'_>, node: &ParametersNode<'_>, separator: Separator) {
-    let mut entries: Vec<Node<'_>> = Vec::new();
+fn parameter_list(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::ParametersNode<'_>, separator: Separator) {
+    let mut entries: Vec<ruby_prism::Node<'_>> = Vec::new();
     entries.extend(node.requireds().iter());
     entries.extend(node.optionals().iter());
     let mut implicit_rest = false;
     if let Some(rest) = node.rest() {
-        if matches!(rest, Node::ImplicitRestNode { .. }) {
+        if matches!(rest, ruby_prism::Node::ImplicitRestNode { .. }) {
             implicit_rest = true;
         } else {
             entries.push(rest);
@@ -285,15 +303,19 @@ fn parameter_list(f: &mut Formatter<'_>, node: &ParametersNode<'_>, separator: S
     entries.extend(node.posts().iter());
     entries.extend(node.keywords().iter());
     entries.extend(node.keyword_rest());
-    entries.extend(node.block().map(|block| block.as_node()));
-    entries.sort_by_key(|entry| entry.location().start_offset());
+    entries.extend(node.block());
+    entries.sort_by_key(|entry| entry.location().start());
     separated(f, entries.into_iter(), separator);
     if implicit_rest {
         f.b.text(",");
     }
 }
 
-fn separated<'pr>(f: &mut Formatter<'_>, entries: impl Iterator<Item = Node<'pr>>, separator_kind: Separator) {
+fn separated<'pr>(
+    f: &mut crate::format::Formatter<'_>,
+    entries: impl Iterator<Item = ruby_prism::Node<'pr>>,
+    separator_kind: Separator,
+) {
     for (index, entry) in entries.enumerate() {
         if index > 0 {
             separator(f, separator_kind);
@@ -305,14 +327,18 @@ fn separated<'pr>(f: &mut Formatter<'_>, entries: impl Iterator<Item = Node<'pr>
 /// A destructuring parameter `(a, (b, *c))` is a `MultiTargetNode`, whose
 /// own formatter is the assignment family's; as a parameter it prints here
 /// so its entries break like the list around them.
-fn parameter(f: &mut Formatter<'_>, entry: &Node<'_>, separator_kind: Separator) {
+fn parameter(f: &mut crate::format::Formatter<'_>, entry: &ruby_prism::Node<'_>, separator_kind: Separator) {
     match entry.as_multi_target_node() {
         Some(target) => destructured_parameter(f, &target, separator_kind),
         None => f.node(entry),
     }
 }
 
-fn destructured_parameter(f: &mut Formatter<'_>, node: &MultiTargetNode<'_>, separator_kind: Separator) {
+fn destructured_parameter(
+    f: &mut crate::format::Formatter<'_>,
+    node: &ruby_prism::MultiTargetNode<'_>,
+    separator_kind: Separator,
+) {
     let entries = || node.lefts().iter().chain(node.rest()).chain(node.rights().iter());
     match separator_kind {
         Separator::Breakable => breakable_parens(f, |f| separated(f, entries(), separator_kind)),
@@ -324,15 +350,18 @@ fn destructured_parameter(f: &mut Formatter<'_>, node: &MultiTargetNode<'_>, sep
     }
 }
 
-pub fn required_keyword_parameter_node(f: &mut Formatter<'_>, node: &RequiredKeywordParameterNode<'_>) {
+pub fn required_keyword_parameter_node(
+    f: &mut crate::format::Formatter<'_>,
+    node: &ruby_prism::RequiredKeywordParameterNode<'_>,
+) {
     f.text_of(&node.name_loc());
 }
 
-pub fn required_parameter_node(f: &mut Formatter<'_>, node: &RequiredParameterNode<'_>) {
+pub fn required_parameter_node(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::RequiredParameterNode<'_>) {
     f.text_of(&node.location());
 }
 
-pub fn rest_parameter_node(f: &mut Formatter<'_>, node: &RestParameterNode<'_>) {
+pub fn rest_parameter_node(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::RestParameterNode<'_>) {
     f.b.text("*");
     if let Some(name) = node.name_loc() {
         f.text_of(&name);
@@ -341,7 +370,7 @@ pub fn rest_parameter_node(f: &mut Formatter<'_>, node: &RestParameterNode<'_>) 
 
 /// `class << expr`. An empty body contains a blank line; own-line comments
 /// take its place.
-pub fn singleton_class_node(f: &mut Formatter<'_>, node: &SingletonClassNode<'_>) {
+pub fn singleton_class_node(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::SingletonClassNode<'_>) {
     f.b.text("class << ");
     f.node(&node.expression());
     let empty = node.body().is_none() && !f.has_dangling(&node.as_node());
@@ -354,7 +383,7 @@ pub fn singleton_class_node(f: &mut Formatter<'_>, node: &SingletonClassNode<'_>
     f.b.text("end");
 }
 
-pub fn undef_node(f: &mut Formatter<'_>, node: &UndefNode<'_>) {
+pub fn undef_node(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::UndefNode<'_>) {
     f.b.text("undef ");
     for (index, name) in node.names().iter().enumerate() {
         if index > 0 {

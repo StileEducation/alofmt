@@ -32,31 +32,31 @@ foo bar do
 end
 foo bar, baz { x }
 foo bar {
+        a
+        b
+    },
+    baz
+foo bar {
+        a
+        b
+    }.qux
+foo a:
+        baz {
+            a
+            b
+        }
+foo [
+        baz {
             a
             b
         },
-        baz
-foo bar {
+    ]
+foo bar(
+        baz do
             a
             b
-        }.qux
-foo a:
-            baz {
-                a
-                b
-            }
-foo [
-            baz {
-                a
-                b
-            },
-        ]
-foo bar(
-            baz do
-                a
-                b
-            end,
-        )
+        end,
+    )
 expect {
     foo
     bar

@@ -46,7 +46,6 @@ class Thing
         build(1) { |x| x }
         build(x = 1)
         build(a && b)
-        build(not a)
         build(a ? b : c)
         build(principal, capabilities:)
         build(

@@ -42,10 +42,10 @@ in 1
 end
 case foo
 in [
-          A, # first
-          # own line
-          B
-      ]
+       A, # first
+       # own line
+       B
+   ]
     x
 in Integer | String # or
     w

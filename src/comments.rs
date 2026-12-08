@@ -41,38 +41,86 @@
 //! `StatementsNode`, `ArgumentsNode` and `ParametersNode` are never printed
 //! as nodes, so a comment aimed at one is handed to its first or last entry.
 
-use std::num::NonZeroUsize;
-
 use ruby_prism::{
-    ArgumentsNode, BlockArgumentNode, BlockNode, BlockParameterNode, CallNode, CommentType, ConstantPathNode, ElseNode,
-    EnsureNode, LocalVariableTargetNode, Node, ParametersNode, RescueNode, SplatNode, StatementsNode, Visit,
+    ArgumentsNode, BlockArgumentNode, BlockNode, BlockParameterNode, CallNode, ConstantPathNode, ElseNode, EnsureNode,
+    LocalVariableTargetNode, Node, ParametersNode, RescueNode, SplatNode, StatementsNode, Visit,
 };
-use rustc_hash::FxHashMap as HashMap;
 
-/// Identity of a node: byte range plus discriminant, since Prism nodes aren't
+/// Identity of a node: byte range plus kind, since Prism nodes aren't
 /// hashable or clonable.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Key {
     pub start: usize,
     pub end: usize,
-    pub kind: std::mem::Discriminant<Node<'static>>,
+    pub kind: Kind,
 }
 
 impl Key {
     pub fn of(node: &Node<'_>) -> Self {
         let loc = node.location();
-        // SAFETY: the discriminant does not depend on the lifetime parameter.
-        let kind = unsafe {
-            std::mem::transmute::<std::mem::Discriminant<Node<'_>>, std::mem::Discriminant<Node<'static>>>(
-                std::mem::discriminant(node),
-            )
-        };
         Self {
-            start: loc.start_offset(),
-            end: loc.end_offset(),
-            kind,
+            start: loc.start() as usize,
+            end: loc.end() as usize,
+            kind: Kind::of(node),
         }
     }
+}
+
+/// Declares [`Kind`] with one variant per Prism node kind, and the match that
+/// reads a node's kind. The match has no wildcard arm, so a Prism upgrade that
+/// adds a node kind fails to compile until the kind is listed below.
+macro_rules! kinds {
+    ($($kind:ident),* $(,)?) => {
+        /// A Kind is the kind of Prism node that a [`Key`] names.
+        /// `std::mem::Discriminant<Node<'pr>>` would say the same thing, but it
+        /// carries the parse's lifetime, and keys are stored in maps that are
+        /// looked up with nodes of any lifetime.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        #[expect(clippy::enum_variant_names, reason = "the variants are named after Prism's nodes")]
+        pub enum Kind {
+            $($kind),*
+        }
+
+        impl Kind {
+            fn of(node: &Node<'_>) -> Self {
+                match node {
+                    $(Node::$kind { .. } => Self::$kind),*
+                }
+            }
+        }
+    };
+}
+
+kinds! {
+    AliasGlobalVariableNode, AliasMethodNode, AlternationPatternNode, AndNode, ArgumentsNode, ArrayNode,
+    ArrayPatternNode, AssocNode, AssocSplatNode, BackReferenceReadNode, BeginNode, BlockArgumentNode,
+    BlockLocalVariableNode, BlockNode, BlockParameterNode, BlockParametersNode, BreakNode, CallAndWriteNode,
+    CallNode, CallOperatorWriteNode, CallOrWriteNode, CallTargetNode, CapturePatternNode, CaseMatchNode, CaseNode,
+    ClassNode, ClassVariableAndWriteNode, ClassVariableOperatorWriteNode, ClassVariableOrWriteNode,
+    ClassVariableReadNode, ClassVariableTargetNode, ClassVariableWriteNode, ConstantAndWriteNode,
+    ConstantOperatorWriteNode, ConstantOrWriteNode, ConstantPathAndWriteNode, ConstantPathNode,
+    ConstantPathOperatorWriteNode, ConstantPathOrWriteNode, ConstantPathTargetNode, ConstantPathWriteNode,
+    ConstantReadNode, ConstantTargetNode, ConstantWriteNode, DefNode, DefinedNode, ElseNode, EmbeddedStatementsNode,
+    EmbeddedVariableNode, EnsureNode, ErrorRecoveryNode, FalseNode, FindPatternNode, FlipFlopNode, FloatNode, ForNode,
+    ForwardingArgumentsNode, ForwardingParameterNode, ForwardingSuperNode, GlobalVariableAndWriteNode,
+    GlobalVariableOperatorWriteNode, GlobalVariableOrWriteNode, GlobalVariableReadNode, GlobalVariableTargetNode,
+    GlobalVariableWriteNode, HashNode, HashPatternNode, IfNode, ImaginaryNode, ImplicitNode, ImplicitRestNode,
+    InNode, IndexAndWriteNode, IndexOperatorWriteNode, IndexOrWriteNode, IndexTargetNode,
+    InstanceVariableAndWriteNode, InstanceVariableOperatorWriteNode, InstanceVariableOrWriteNode,
+    InstanceVariableReadNode, InstanceVariableTargetNode, InstanceVariableWriteNode, IntegerNode,
+    InterpolatedMatchLastLineNode, InterpolatedRegularExpressionNode, InterpolatedStringNode,
+    InterpolatedSymbolNode, InterpolatedXStringNode, ItLocalVariableReadNode, ItParametersNode, KeywordHashNode,
+    KeywordRestParameterNode, LambdaNode, LocalVariableAndWriteNode, LocalVariableOperatorWriteNode,
+    LocalVariableOrWriteNode, LocalVariableReadNode, LocalVariableTargetNode, LocalVariableWriteNode,
+    MatchLastLineNode, MatchPredicateNode, MatchRequiredNode, MatchWriteNode, ModuleNode,
+    MultiTargetNode, MultiWriteNode, NextNode, NilNode, NoBlockParameterNode, NoKeywordsParameterNode,
+    NumberedParametersNode,
+    NumberedReferenceReadNode, OptionalKeywordParameterNode, OptionalParameterNode, OrNode, ParametersNode,
+    ParenthesesNode, PinnedExpressionNode, PinnedVariableNode, PostExecutionNode, PreExecutionNode, ProgramNode,
+    RangeNode, RationalNode, RedoNode, RegularExpressionNode, RequiredKeywordParameterNode, RequiredParameterNode,
+    RescueModifierNode, RescueNode, RestParameterNode, RetryNode, ReturnNode, SelfNode, ShareableConstantNode,
+    SingletonClassNode, SourceEncodingNode, SourceFileNode, SourceLineNode, SplatNode, StatementsNode, StringNode,
+    SuperNode, SymbolNode, TrueNode, UndefNode, UnlessNode, UntilNode, WhenNode, WhileNode, XStringNode, YieldNode,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -134,11 +182,11 @@ impl Attached {
 
 #[derive(Default, Debug)]
 pub struct CommentMap {
-    attached: HashMap<Key, Attached>,
+    attached: rustc_hash::FxHashMap<Key, Attached>,
     /// Own-line comments inside a `StatementsNode`, keyed by that node.
-    body: HashMap<Key, Vec<Comment>>,
+    body: rustc_hash::FxHashMap<Key, Vec<Comment>>,
     /// Own-line comments in a node that no child claims, keyed by the node.
-    dangling: HashMap<Key, Vec<Comment>>,
+    dangling: rustc_hash::FxHashMap<Key, Vec<Comment>>,
     /// Start offsets of every heredoc opener, in source order.
     heredoc_openings: Vec<usize>,
 }
@@ -167,12 +215,12 @@ impl CommentMap {
 
 /// An optional source offset using zero as the absent value.
 #[derive(Clone, Copy, Default)]
-struct Offset(Option<NonZeroUsize>);
+struct Offset(Option<std::num::NonZeroUsize>);
 
 impl Offset {
     fn new(offset: Option<usize>) -> Self {
         Self(offset.map(|offset| {
-            NonZeroUsize::new(offset.checked_add(1).expect("source offset fits in usize"))
+            std::num::NonZeroUsize::new(offset.checked_add(1).expect("source offset fits in usize"))
                 .expect("offset plus one is nonzero")
         }))
     }
@@ -420,7 +468,7 @@ impl Tree<'_> {
                 node.as_call_node()
                     .filter(|call| call.receiver().is_some())
                     .and_then(|call| call.message_loc())
-                    .map(|loc| loc.start_offset()),
+                    .map(|loc| loc.start() as usize),
             ),
             parameters: matches!(node, Node::ParametersNode { .. }),
             operator_end: Offset::new(operator_end(node)),
@@ -430,20 +478,20 @@ impl Tree<'_> {
                     Node::CallNode { .. } => node
                         .as_call_node()
                         .and_then(|call| call.closing_loc())
-                        .filter(|loc| &self.source[loc.start_offset()..loc.end_offset()] == b")"),
+                        .filter(|loc| &self.source[loc.start() as usize..loc.end() as usize] == b")"),
                     _ => None,
                 }
-                .map(|loc| loc.start_offset()),
+                .map(|loc| loc.start() as usize),
             ),
             content_start: Offset::new(
                 node.as_begin_node()
                     .filter(|begin| begin.begin_keyword_loc().is_none())
                     .and_then(|begin| {
                         [
-                            begin.statements().map(|s| s.location().start_offset()),
-                            begin.rescue_clause().map(|r| r.location().start_offset()),
-                            begin.else_clause().map(|e| e.location().start_offset()),
-                            begin.ensure_clause().map(|e| e.location().start_offset()),
+                            begin.statements().map(|s| s.location().start() as usize),
+                            begin.rescue_clause().map(|r| r.location().start() as usize),
+                            begin.else_clause().map(|e| e.location().start() as usize),
+                            begin.ensure_clause().map(|e| e.location().start() as usize),
                         ]
                         .into_iter()
                         .flatten()
@@ -456,8 +504,8 @@ impl Tree<'_> {
         {
             let tail = else_clause
                 .statements()
-                .map_or(else_clause.else_keyword_loc().end_offset(), |s| {
-                    s.location().end_offset()
+                .map_or(else_clause.else_keyword_loc().end() as usize, |s| {
+                    s.location().end() as usize
                 });
             self.else_tails.push((Key::of(&else_clause.as_node()), tail));
         }
@@ -599,15 +647,15 @@ pub fn attach(source: &[u8], result: &ruby_prism::ParseResult<'_>) -> CommentMap
     let mut child_cursors = vec![0; tree.nodes.len()];
     for raw in result.comments() {
         let loc = raw.location();
-        let start = loc.start_offset();
-        let end = start + trim_end(&source[start..loc.end_offset()]).len();
+        let start = loc.start() as usize;
+        let end = start + trim_end(&source[start..loc.end() as usize]).len();
         let comment = Comment {
             start,
             end,
             own_line: source[memchr::memrchr(b'\n', &source[..start]).map_or(0, |newline| newline + 1)..start]
                 .iter()
                 .all(|b| b.is_ascii_whitespace()),
-            embdoc: raw.type_() == CommentType::EmbDocComment,
+            embdoc: raw.type_() == ruby_prism::CommentType::EmbDocComment,
         };
         place(&tree, &mut child_cursors, root_index, comment, &mut map);
     }
@@ -759,7 +807,7 @@ fn operator_end(node: &Node<'_>) -> Option<usize> {
         Node::IndexOperatorWriteNode { .. } => Some(node.as_index_operator_write_node()?.binary_operator_loc()),
         _ => None,
     };
-    loc.map(|loc| loc.end_offset())
+    loc.map(|loc| loc.end() as usize)
 }
 
 /// Opening and closing offsets for a string node opened by `<<`.
@@ -783,9 +831,9 @@ fn heredoc_range(source: &[u8], node: &Node<'_>) -> Option<(usize, usize)> {
         }
         _ => return None,
     };
-    source[opening.start_offset()..opening.end_offset()]
+    source[opening.start() as usize..opening.end() as usize]
         .starts_with(b"<<")
-        .then(|| (opening.start_offset(), closing.end_offset()))
+        .then(|| (opening.start() as usize, closing.end() as usize))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -799,6 +847,14 @@ enum Slot {
 mod tests {
     use super::*;
 
+    /// A Key is built and hashed for every node of a file, so it has to stay
+    /// as small as the `Discriminant` it once held made it.
+    #[test]
+    fn test_a_key_is_three_words_and_its_kind_one_byte() {
+        assert_eq!(std::mem::size_of::<Kind>(), 1);
+        assert_eq!(std::mem::size_of::<Key>(), 3 * std::mem::size_of::<usize>());
+    }
+
     fn placements(source: &[u8]) -> CommentMap {
         let result = ruby_prism::parse(source);
         assert!(result.errors().next().is_none());
@@ -808,7 +864,7 @@ mod tests {
     /// The sole comment in a parameterised block dangles on the block, not
     /// on its parameters, so the block prints it as its body.
     #[test]
-    fn sole_block_comment_dangles_on_the_block() {
+    fn test_sole_block_comment_dangles_on_the_block() {
         let source = b"foo do |x|\n    # todo\nend\n";
         let map = placements(source);
         let (block, comments) = map.dangling.iter().next().expect("a dangling comment");
@@ -818,7 +874,7 @@ mod tests {
     }
 
     #[test]
-    fn indexes_heredoc_openings_during_comment_analysis() {
+    fn test_indexes_heredoc_openings_during_comment_analysis() {
         let source = b"x = <<~TEXT\n  body\nTEXT\n";
         let map = placements(source);
 

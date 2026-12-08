@@ -1,13 +1,9 @@
 mod config;
 mod files;
 
-use std::ffi::OsStr;
 use std::io::{Read, Write};
-use std::num::NonZeroUsize;
-use std::path::{Path, PathBuf};
-use std::process::ExitCode;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, bail};
 use clap::{Args, Parser, ValueEnum};
 use rayon::prelude::*;
 
@@ -18,7 +14,7 @@ const MAX_DISCOVERY_THREADS: usize = 4;
 struct Options {
     /// Ruby files or directories to format. `-` reads standard input.
     #[arg(required = true)]
-    paths: Vec<PathBuf>,
+    paths: Vec<std::path::PathBuf>,
 
     /// Rewrite files in place.
     #[arg(short, long, conflicts_with_all = ["check", "diff"])]
@@ -39,12 +35,12 @@ struct Options {
 
     /// Number of worker threads. Directory discovery uses at most four.
     #[arg(long)]
-    threads: Option<NonZeroUsize>,
+    threads: Option<std::num::NonZeroUsize>,
 
     /// Read formatting policy from this TOML file instead of discovering
     /// `.alofmt.toml` from the current directory.
     #[arg(long, value_name = "PATH", conflicts_with = "no_config")]
-    config: Option<PathBuf>,
+    config: Option<std::path::PathBuf>,
 
     /// Do not discover or load a formatting configuration.
     #[arg(long, conflicts_with = "config")]
@@ -121,7 +117,7 @@ struct StyleOptions {
     #[arg(long, conflicts_with = "unaligned_command_calls")]
     no_unaligned_command_calls: bool,
 
-    /// Maximum command prefix width eligible for continuation alignment.
+    /// Furthest a command call's first argument may start from the call for continuation alignment.
     #[arg(long)]
     max_command_alignment: Option<usize>,
 
@@ -215,7 +211,7 @@ enum QuoteStyle {
 }
 
 impl StyleOptions {
-    fn apply(self, options: &mut alofmt::FormatOptions) -> Result<()> {
+    fn apply(self, options: &mut alofmt::FormatOptions) -> anyhow::Result<()> {
         set_if_some(&mut options.line_width, self.line_width);
         set_if_some(&mut options.indent_width, self.indent_width);
         set_if_some(&mut options.fit_indent_width, self.fit_indent_width);
@@ -338,11 +334,11 @@ enum Outcome {
     Failed(String),
 }
 
-pub fn run() -> Result<ExitCode> {
+pub fn run() -> anyhow::Result<std::process::ExitCode> {
     run_with(Options::parse())
 }
 
-fn run_with(options: Options) -> Result<ExitCode> {
+fn run_with(options: Options) -> anyhow::Result<std::process::ExitCode> {
     if options.quiet && !options.check && !options.write {
         bail!("--quiet requires --check or --write");
     }
@@ -351,7 +347,7 @@ fn run_with(options: Options) -> Result<ExitCode> {
     let stdin = options
         .paths
         .iter()
-        .filter(|path| path.as_os_str() == OsStr::new("-"))
+        .filter(|path| path.as_os_str() == std::ffi::OsStr::new("-"))
         .count();
     if stdin > 0 {
         if options.paths.len() != 1 {
@@ -431,7 +427,7 @@ fn run_with(options: Options) -> Result<ExitCode> {
     Ok(exit_status(options.check, changed, failed))
 }
 
-fn run_stdin(options: &Options, format_options: &alofmt::FormatOptions) -> Result<ExitCode> {
+fn run_stdin(options: &Options, format_options: &alofmt::FormatOptions) -> anyhow::Result<std::process::ExitCode> {
     let mut source = Vec::new();
     std::io::stdin()
         .read_to_end(&mut source)
@@ -445,7 +441,7 @@ fn run_stdin(options: &Options, format_options: &alofmt::FormatOptions) -> Resul
             writeln!(stdout, "changed: stdin")?;
         }
         if changed && options.diff {
-            stdout.write_all(unified_diff(&source, &formatted, Path::new("stdin")).as_bytes())?;
+            stdout.write_all(unified_diff(&source, &formatted, std::path::Path::new("stdin")).as_bytes())?;
         }
         if !options.quiet {
             let unchanged = usize::from(!changed);
@@ -461,13 +457,13 @@ fn run_stdin(options: &Options, format_options: &alofmt::FormatOptions) -> Resul
     stdout.flush()?;
     stderr.flush()?;
     Ok(if options.check && changed {
-        ExitCode::from(1)
+        std::process::ExitCode::from(1)
     } else {
-        ExitCode::SUCCESS
+        std::process::ExitCode::SUCCESS
     })
 }
 
-fn print_one(paths: &[PathBuf], options: &alofmt::FormatOptions) -> Result<ExitCode> {
+fn print_one(paths: &[std::path::PathBuf], options: &alofmt::FormatOptions) -> anyhow::Result<std::process::ExitCode> {
     let [path] = paths else {
         bail!(
             "printing requires exactly one Ruby file; use --write or --check for {} files",
@@ -480,11 +476,11 @@ fn print_one(paths: &[PathBuf], options: &alofmt::FormatOptions) -> Result<ExitC
     let mut stdout = std::io::BufWriter::new(std::io::stdout().lock());
     stdout.write_all(formatted.as_bytes())?;
     stdout.flush()?;
-    Ok(ExitCode::SUCCESS)
+    Ok(std::process::ExitCode::SUCCESS)
 }
 
-fn process_file(path: &Path, mode: Mode, options: &alofmt::FormatOptions) -> Outcome {
-    let result = (|| -> Result<Outcome> {
+fn process_file(path: &std::path::Path, mode: Mode, options: &alofmt::FormatOptions) -> Outcome {
+    let result = (|| -> anyhow::Result<Outcome> {
         let source = std::fs::read(path).with_context(|| format!("read: {}", path.display()))?;
         if matches!(mode, Mode::Check { diff: false }) {
             return Ok(if alofmt::is_formatted_with_options(&source, options)? {
@@ -510,7 +506,7 @@ fn process_file(path: &Path, mode: Mode, options: &alofmt::FormatOptions) -> Out
     result.unwrap_or_else(|error| Outcome::Failed(format!("{error:#}")))
 }
 
-fn unified_diff(before: &[u8], after: &str, path: &Path) -> String {
+fn unified_diff(before: &[u8], after: &str, path: &std::path::Path) -> String {
     let before = std::str::from_utf8(before).expect("formatting validates UTF-8");
     similar::TextDiff::from_lines(before, after)
         .unified_diff()
@@ -519,13 +515,13 @@ fn unified_diff(before: &[u8], after: &str, path: &Path) -> String {
         .to_string()
 }
 
-fn exit_status(check: bool, changed: usize, failed: usize) -> ExitCode {
+fn exit_status(check: bool, changed: usize, failed: usize) -> std::process::ExitCode {
     if failed > 0 {
-        ExitCode::from(2)
+        std::process::ExitCode::from(2)
     } else if check && changed > 0 {
-        ExitCode::from(1)
+        std::process::ExitCode::from(1)
     } else {
-        ExitCode::SUCCESS
+        std::process::ExitCode::SUCCESS
     }
 }
 
@@ -534,7 +530,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn style_flags_override_defaults() {
+    fn test_style_flags_override_defaults() {
         let style = StyleOptions {
             line_width: Some(100),
             quote_style: Some(QuoteStyle::Preserve),
@@ -552,10 +548,10 @@ mod tests {
     }
 
     #[test]
-    fn exit_status_prioritises_failures() {
-        assert_eq!(exit_status(true, 1, 1), ExitCode::from(2));
-        assert_eq!(exit_status(true, 1, 0), ExitCode::from(1));
-        assert_eq!(exit_status(true, 0, 0), ExitCode::SUCCESS);
-        assert_eq!(exit_status(false, 1, 0), ExitCode::SUCCESS);
+    fn test_exit_status_prioritises_failures() {
+        assert_eq!(exit_status(true, 1, 1), std::process::ExitCode::from(2));
+        assert_eq!(exit_status(true, 1, 0), std::process::ExitCode::from(1));
+        assert_eq!(exit_status(true, 0, 0), std::process::ExitCode::SUCCESS);
+        assert_eq!(exit_status(false, 1, 0), std::process::ExitCode::SUCCESS);
     }
 }

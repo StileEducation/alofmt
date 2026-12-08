@@ -254,10 +254,10 @@ foo
         x
     end
 foo.bar aaaaaaaaaaaaaaaaaaaa
-                    .bar
-                    .baz(
-                        bbbbbbbbbbbbbbbbbbbbbbbb,
-                        cccccccccccccccccccccc,
-                        dddddddddddddddd,
-                    )
-                    .x
+            .bar
+            .baz(
+                bbbbbbbbbbbbbbbbbbbbbbbb,
+                cccccccccccccccccccccc,
+                dddddddddddddddd,
+            )
+            .x

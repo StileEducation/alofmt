@@ -67,9 +67,9 @@ else
 end
 foo ? b : c
 if (
-          a
-          b
-      )
+       a
+       b
+   )
     b
 else
     c

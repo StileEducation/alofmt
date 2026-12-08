@@ -27,6 +27,6 @@ foo
         y
     end
 foo.bar&.baz aaaaaaaaaaaaaaaaaaaa,
-                          bbbbbbbbbbbbbbbbbbbbbbbb,
-                          cccccccccccccccccccccc,
-                          dddddddddddddddd
+             bbbbbbbbbbbbbbbbbbbbbbbb,
+             cccccccccccccccccccccc,
+             dddddddddddddddd

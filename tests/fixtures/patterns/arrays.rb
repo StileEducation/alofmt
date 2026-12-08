@@ -21,60 +21,60 @@ in [1, [2, 3] => x, *, { y: 1 } | nil]
 in ['POST', %r{\A/app/installations/(?<id>[^/]+)/access_tokens\z} => _]
     fake_access_token(::Regexp.last_match[:id])
 in [
-          'POST',
-          %r{\A/repos/(?<o>[^/]+)/(?<r>[^/]+)/stacks/(?<n>\d+)/unstack_something_long\z} =>
-              _
-      ]
+       'POST',
+       %r{\A/repos/(?<o>[^/]+)/(?<r>[^/]+)/stacks/(?<n>\d+)/unstack_something_long\z} =>
+           _
+   ]
     m
 in Foo::Bar::Baz::Qux[
-          very_long_key_name_one: String => first_value,
-          very_long_key_name_two: Integer
-      ]
+       very_long_key_name_one: String => first_value,
+       very_long_key_name_two: Integer
+   ]
     m
 in [
-          very_long_key_name_one,
-          very_long_key_name_two,
-          very_long_key_name_three,
-          *rest
-      ] => whole
+       very_long_key_name_one,
+       very_long_key_name_two,
+       very_long_key_name_three,
+       *rest
+   ] => whole
     m
 in [
-          very_long_key_name_one,
-          very_long_key_name_two,
-          very_long_key_name_three,
-          *rest
-      ]
+       very_long_key_name_one,
+       very_long_key_name_two,
+       very_long_key_name_three,
+       *rest
+   ]
     foo
 in [
-          *,
-          aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,
-          bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,
-          *
-      ]
+       *,
+       aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,
+       bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,
+       *
+   ]
 in Foo[
-          *pre,
-          aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,
-          bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,
-          *post
-      ]
+       *pre,
+       aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,
+       bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,
+       *post
+   ]
 in [
-          aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,
-          [
-              bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,
-              ccccccccccccccccccccccccccccccc,
-              ddddddddddddddddddddddddd
-          ]
-      ]
+       aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,
+       [
+           bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,
+           ccccccccccccccccccccccccccccccc,
+           ddddddddddddddddddddddddd
+       ]
+   ]
 in [
-          [b, c],
-          bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
-      ]
+       [b, c],
+       bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+   ]
 in [
-          b => c,
-          bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
-      ]
+       b => c,
+       bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+   ]
 in [
-          AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA =>
-              bbbbbbbbbbbbbbbbbbbb
-      ]
+       AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA =>
+           bbbbbbbbbbbbbbbbbbbb
+   ]
 end

@@ -24,8 +24,8 @@ foo(
         ccccccccccccccccccccccccccc,
 )
 foo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa &&
-            bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb &&
-            ccccccccccccccccccccccccccc
+        bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb &&
+        ccccccccccccccccccccccccccc
 a && (b || c)
 (a && b) || c
 a && !b
@@ -87,6 +87,6 @@ a &&
         dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd,
     )
 if aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa &&
-          b && c
+       b && c
     d
 end

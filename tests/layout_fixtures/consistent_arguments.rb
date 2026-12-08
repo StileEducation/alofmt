@@ -6,9 +6,9 @@ run PublicApi::App.new(
 )
 
 register defaults: :kept,
-                  aligned: 'a bare keyword list keeps its aligned continuation style'
+         aligned: 'a bare keyword list keeps its aligned continuation style'
 
 mount lambda { |environment| [200, {}, ['ok']] }
 
 raise ArgumentError,
-            'a bare argument list keeps its aligned continuation as before'
+      'a bare argument list keeps its aligned continuation as before'

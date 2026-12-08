@@ -7,7 +7,7 @@ rescue A # c
 rescue A => e # c
     b
 rescue Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,
-              Bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,
-              Cccccccccccccccc # c
+       Bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,
+       Cccccccccccccccc # c
     b
 end

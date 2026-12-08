@@ -5,9 +5,7 @@
 //! under that profile plus the `require` or `omit` call policies. Formatting
 //! any of them must change nothing.
 
-use std::path::Path;
-
-fn walk(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
+fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
     for entry in std::fs::read_dir(dir).expect("fixture dir") {
         let path = entry.expect("dir entry").path();
         if path.is_dir() {
@@ -19,12 +17,12 @@ fn walk(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
 }
 
 #[test]
-fn fixtures_are_fixpoints() {
+fn test_fixtures_are_fixpoints() {
     assert_fixpoints(include_str!("compatibility.toml"), "/tests/fixtures");
 }
 
 #[test]
-fn layout_fixtures_are_fixpoints() {
+fn test_layout_fixtures_are_fixpoints() {
     assert_fixpoints(
         concat!(include_str!("compatibility.toml"), include_str!("layout.toml")),
         "/tests/layout_fixtures",
@@ -32,7 +30,7 @@ fn layout_fixtures_are_fixpoints() {
 }
 
 #[test]
-fn call_policy_fixtures_are_fixpoints() {
+fn test_call_policy_fixtures_are_fixpoints() {
     assert_fixpoints(
         concat!(include_str!("compatibility.toml"), include_str!("call_policies.toml")),
         "/tests/call_policy_fixtures",
@@ -40,7 +38,7 @@ fn call_policy_fixtures_are_fixpoints() {
 }
 
 #[test]
-fn omit_policy_fixtures_are_fixpoints() {
+fn test_omit_policy_fixtures_are_fixpoints() {
     assert_fixpoints(
         concat!(include_str!("compatibility.toml"), include_str!("omit_policies.toml")),
         "/tests/omit_policy_fixtures",
@@ -51,7 +49,7 @@ fn assert_fixpoints(profile: &str, fixture_dir: &str) {
     let options = alofmt::FormatOptions::from_toml(profile).expect("valid fixture compatibility configuration");
     let mut paths = Vec::new();
     walk(
-        &Path::new(env!("CARGO_MANIFEST_DIR")).join(fixture_dir.trim_start_matches('/')),
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(fixture_dir.trim_start_matches('/')),
         &mut paths,
     );
     paths.sort();

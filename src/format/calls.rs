@@ -1,23 +1,15 @@
 //! Formatting for calls: method calls and operators, argument lists, blocks,
 //! hashes, arrays, `super` and `yield`.
 //!
-//! Widths and indents here are in doc units (see `doc.rs`); a command call's
-//! continuation lines align under its first argument by measuring the text
-//! after the last possible break in the prefix.
+//! Indents here are levels and alignments are columns (see `doc.rs`); a
+//! command call's continuation lines hang under its first argument, at the
+//! column the printer reaches it.
 
-use ruby_prism::{
-    ArgumentsNode, ArrayNode, AssocNode, AssocSplatNode, BlockArgumentNode, BlockNode, CallNode,
-    ForwardingArgumentsNode, ForwardingSuperNode, HashNode, KeywordHashNode, Location, Node, SplatNode, SuperNode,
-    YieldNode,
-};
+use crate::doc::{HARD, SOFT, SPACE};
+use crate::format::members::identifier_name;
+use crate::format::{assign, strings};
 
-use super::members::identifier_name;
-use super::{AttachedSlot, Formatter, assign, strings};
-use crate::comments::Comment;
-use crate::doc::{Builder, Doc, Fragment, HARD, SOFT, SPACE};
-use crate::options::{MethodCallParentheses, RedundantSelf};
-
-/// Layout context inherited from enclosing nodes; lives on the [`Formatter`].
+/// Layout context inherited from enclosing nodes; lives on the [`Formatter`](crate::format::Formatter).
 #[derive(Default)]
 pub struct State {
     /// Set while printing the receiver and arguments of a paren-less command
@@ -39,7 +31,11 @@ pub struct State {
     compact_chain_statements: Vec<usize>,
 }
 
-fn in_command<R>(f: &mut Formatter<'_>, inside: bool, build: impl FnOnce(&mut Formatter<'_>) -> R) -> R {
+fn in_command<R>(
+    f: &mut crate::format::Formatter<'_>,
+    inside: bool,
+    build: impl FnOnce(&mut crate::format::Formatter<'_>) -> R,
+) -> R {
     let previous = std::mem::replace(&mut f.calls.in_command, inside);
     let result = build(f);
     f.calls.in_command = previous;
@@ -47,7 +43,7 @@ fn in_command<R>(f: &mut Formatter<'_>, inside: bool, build: impl FnOnce(&mut Fo
 }
 
 /// Prints a conditional's predicate (see [`State::in_predicate`]).
-pub fn in_predicate(f: &mut Formatter<'_>, build: impl FnOnce(&mut Formatter<'_>)) {
+pub fn in_predicate(f: &mut crate::format::Formatter<'_>, build: impl FnOnce(&mut crate::format::Formatter<'_>)) {
     let previous = std::mem::replace(&mut f.calls.in_predicate, true);
     build(f);
     f.calls.in_predicate = previous;
@@ -55,14 +51,14 @@ pub fn in_predicate(f: &mut Formatter<'_>, build: impl FnOnce(&mut Formatter<'_>
 
 /// Prints a parenthesised expression, where blocks are free again even
 /// inside a predicate.
-pub fn outside_predicate(f: &mut Formatter<'_>, build: impl FnOnce(&mut Formatter<'_>)) {
+pub fn outside_predicate(f: &mut crate::format::Formatter<'_>, build: impl FnOnce(&mut crate::format::Formatter<'_>)) {
     let previous = std::mem::replace(&mut f.calls.in_predicate, false);
     build(f);
     f.calls.in_predicate = previous;
 }
 
 /// Prints the arguments of `return` (see [`State::source_keys`]).
-pub fn with_source_keys(f: &mut Formatter<'_>, build: impl FnOnce(&mut Formatter<'_>)) {
+pub fn with_source_keys(f: &mut crate::format::Formatter<'_>, build: impl FnOnce(&mut crate::format::Formatter<'_>)) {
     let previous = std::mem::replace(&mut f.calls.source_keys, true);
     build(f);
     f.calls.source_keys = previous;
@@ -70,7 +66,7 @@ pub fn with_source_keys(f: &mut Formatter<'_>, build: impl FnOnce(&mut Formatter
 
 /// A block body starts afresh: neither the enclosing command nor predicate
 /// constrains the blocks inside it.
-fn in_body<R>(f: &mut Formatter<'_>, build: impl FnOnce(&mut Formatter<'_>) -> R) -> R {
+fn in_body<R>(f: &mut crate::format::Formatter<'_>, build: impl FnOnce(&mut crate::format::Formatter<'_>) -> R) -> R {
     let previous = (
         std::mem::replace(&mut f.calls.in_command, false),
         std::mem::replace(&mut f.calls.in_predicate, false),
@@ -80,11 +76,11 @@ fn in_body<R>(f: &mut Formatter<'_>, build: impl FnOnce(&mut Formatter<'_>) -> R
     result
 }
 
-pub fn arguments_node(f: &mut Formatter<'_>, node: &ArgumentsNode<'_>) {
+pub fn arguments_node(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::ArgumentsNode<'_>) {
     argument_list(f, Some(node), None);
 }
 
-pub fn array_node(f: &mut Formatter<'_>, node: &ArrayNode<'_>) {
+pub fn array_node(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::ArrayNode<'_>) {
     let Some(opening) = node.opening_loc() else {
         // Bare `1, 2` on the right of an assignment or `return` prints in the
         // caller's group: once that breaks, the elements go one per line.
@@ -127,7 +123,12 @@ pub fn array_node(f: &mut Formatter<'_>, node: &ArrayNode<'_>) {
 
 /// `[]` or `{}`, which opens across two lines when its line is too wide;
 /// own-line comments inside keep it open.
-fn empty_container(f: &mut Formatter<'_>, open: &'static str, close: &'static str, node: &Node<'_>) {
+fn empty_container(
+    f: &mut crate::format::Formatter<'_>,
+    open: &'static str,
+    close: &'static str,
+    node: &ruby_prism::Node<'_>,
+) {
     let comments = f.dangling(node);
     f.group(|f| {
         f.b.text(open);
@@ -149,12 +150,12 @@ fn empty_container(f: &mut Formatter<'_>, open: &'static str, close: &'static st
 /// The `%w`/`%i` form a bracketed array collapses to: two or more plain
 /// string literals (or bare symbols) whose source text has no whitespace,
 /// backslash or square bracket, and no comments among the elements.
-fn percent_kind(f: &Formatter<'_>, node: &ArrayNode<'_>) -> Option<&'static str> {
+fn percent_kind(f: &crate::format::Formatter<'_>, node: &ruby_prism::ArrayNode<'_>) -> Option<&'static str> {
     let elements = node.elements();
     if elements.len() < 2 || elements.iter().any(|e| f.comments.get(&e).is_some()) {
         return None;
     }
-    let word = |loc: Option<Location<'_>>| {
+    let word = |loc: Option<ruby_prism::Location<'_>>| {
         loc.is_some_and(|loc| {
             let text = f.slice(&loc);
             !text.is_empty() && !text.contains(|c: char| c.is_whitespace() || matches!(c, '\\' | '[' | ']'))
@@ -169,7 +170,7 @@ fn percent_kind(f: &Formatter<'_>, node: &ArrayNode<'_>) -> Option<&'static str>
     }
     if elements.iter().all(|e| {
         e.as_symbol_node()
-            .is_some_and(|s| s.opening_loc().is_none_or(|o| f.slice(&o) == ":") && word(s.value_loc()))
+            .is_some_and(|s| s.opening_loc().is_none_or(|o| f.slice(&o) == ":") && word(Some(s.content_loc())))
     }) {
         return Some("%i");
     }
@@ -180,7 +181,7 @@ fn percent_kind(f: &Formatter<'_>, node: &ArrayNode<'_>) -> Option<&'static str>
 /// policy does not collapse, or a percent literal it spells out. Layout rules
 /// that treat a bracketed array specially must ask this, not the source, or
 /// the second pass lays the code out differently from the first.
-pub(super) fn prints_bracketed(f: &Formatter<'_>, node: &ArrayNode<'_>) -> bool {
+pub(super) fn prints_bracketed(f: &crate::format::Formatter<'_>, node: &ruby_prism::ArrayNode<'_>) -> bool {
     let Some(opening) = node.opening_loc() else {
         return false;
     };
@@ -202,7 +203,11 @@ enum Word {
 /// The bracketed spelling of a `%w` or `%i` literal, or `None` when the
 /// literal interpolates or holds a word neither string delimiter can carry
 /// verbatim.
-fn bracket_words(f: &Formatter<'_>, node: &ArrayNode<'_>, opening: &str) -> Option<Vec<Word>> {
+fn bracket_words(
+    f: &crate::format::Formatter<'_>,
+    node: &ruby_prism::ArrayNode<'_>,
+    opening: &str,
+) -> Option<Vec<Word>> {
     let kind = opening.get(..2)?;
     if kind != "%w" && kind != "%i" {
         return None;
@@ -215,7 +220,7 @@ fn bracket_words(f: &Formatter<'_>, node: &ArrayNode<'_>, opening: &str) -> Opti
                 let quote = strings::word_quote(f, content)?;
                 return Some(Word::Quoted(quote, content.to_owned()));
             }
-            let value = f.slice(&element.as_symbol_node()?.value_loc()?);
+            let value = f.slice(&element.as_symbol_node()?.content_loc());
             if strings::is_bare_symbol(value) {
                 return Some(Word::Symbol(value.to_owned()));
             }
@@ -225,7 +230,7 @@ fn bracket_words(f: &Formatter<'_>, node: &ArrayNode<'_>, opening: &str) -> Opti
 }
 
 /// A `%w` or `%i` literal printed as the bracketed array it spells.
-fn bracket_array(f: &mut Formatter<'_>, node: &ArrayNode<'_>, words: &[Word]) {
+fn bracket_array(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::ArrayNode<'_>, words: &[Word]) {
     if words.is_empty() {
         empty_container(f, "[", "]", &node.as_node());
         return;
@@ -261,7 +266,7 @@ fn bracket_array(f: &mut Formatter<'_>, node: &ArrayNode<'_>, words: &[Word]) {
 
 /// `%w[]`-style arrays: one word per line when broken, never a comma, and
 /// always square brackets whatever the source used.
-fn percent_array(f: &mut Formatter<'_>, node: &ArrayNode<'_>, opening: &str) {
+fn percent_array(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::ArrayNode<'_>, opening: &str) {
     let kind: String = opening.chars().take(2).collect();
     if node.elements().is_empty() {
         f.b.text(format!("{kind}[]"));
@@ -278,18 +283,16 @@ fn percent_array(f: &mut Formatter<'_>, node: &ArrayNode<'_>, opening: &str) {
                 }
                 first = false;
                 match &element {
-                    Node::StringNode { .. } => f.text_of(&element.as_string_node().expect("kind").content_loc()),
-                    Node::SymbolNode { .. } => f.text_of(
-                        &element
-                            .as_symbol_node()
-                            .expect("kind")
-                            .value_loc()
-                            .expect("bare symbol has a value"),
-                    ),
-                    Node::InterpolatedStringNode { .. } => {
+                    ruby_prism::Node::StringNode { .. } => {
+                        f.text_of(&element.as_string_node().expect("kind").content_loc())
+                    }
+                    ruby_prism::Node::SymbolNode { .. } => {
+                        f.text_of(&element.as_symbol_node().expect("kind").content_loc())
+                    }
+                    ruby_prism::Node::InterpolatedStringNode { .. } => {
                         strings::interpolated_word(f, &element.as_interpolated_string_node().expect("kind").parts())
                     }
-                    Node::InterpolatedSymbolNode { .. } => {
+                    ruby_prism::Node::InterpolatedSymbolNode { .. } => {
                         strings::interpolated_word(f, &element.as_interpolated_symbol_node().expect("kind").parts())
                     }
                     _ => f.text_of(&element.location()),
@@ -306,7 +309,7 @@ fn percent_array(f: &mut Formatter<'_>, node: &ArrayNode<'_>, opening: &str) {
 /// [`assign::stays_inline`] moves to an indented line when the pair, key
 /// included, does not fit. A braced hash value has no group of its own and
 /// breaks exactly when the enclosing hash or argument list does.
-pub fn assoc_node(f: &mut Formatter<'_>, node: &AssocNode<'_>) {
+pub fn assoc_node(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::AssocNode<'_>) {
     let key = node.key();
     let value = node.value();
     let labels = if f.calls.source_keys {
@@ -314,12 +317,14 @@ pub fn assoc_node(f: &mut Formatter<'_>, node: &AssocNode<'_>) {
     } else {
         f.calls.labels
     };
-    let key = |f: &mut Formatter<'_>| match (&key, labels) {
-        (Node::SymbolNode { .. }, true) => strings::symbol_as_label(f, &key.as_symbol_node().expect("kind")),
-        (Node::InterpolatedSymbolNode { .. }, true) => {
+    let key = |f: &mut crate::format::Formatter<'_>| match (&key, labels) {
+        (ruby_prism::Node::SymbolNode { .. }, true) => {
+            strings::symbol_as_label(f, &key.as_symbol_node().expect("kind"))
+        }
+        (ruby_prism::Node::InterpolatedSymbolNode { .. }, true) => {
             strings::interpolated_symbol_as_label(f, &key.as_interpolated_symbol_node().expect("kind"))
         }
-        (Node::SymbolNode { .. }, false) if node.operator_loc().is_none() => {
+        (ruby_prism::Node::SymbolNode { .. }, false) if node.operator_loc().is_none() => {
             // A `c:` label in a hash that prints rockets becomes `:c =>`.
             strings::symbol_as_rocket_key(f, &key.as_symbol_node().expect("kind"));
             f.b.text(" =>");
@@ -332,10 +337,10 @@ pub fn assoc_node(f: &mut Formatter<'_>, node: &AssocNode<'_>) {
     // `k: # c` and own-line comments before the value both move the value
     // down: the key's comment ends its line and the value's precede it.
     let headed = std::mem::take(&mut f.header_break);
-    let commented = headed || f.attached_len(&value, AttachedSlot::Leading) > 0;
+    let commented = headed || f.attached_len(&value, crate::format::AttachedSlot::Leading) > 0;
     match &value {
-        Node::ImplicitNode { .. } => key(f),
-        Node::HashNode { .. } if !commented => {
+        ruby_prism::Node::ImplicitNode { .. } => key(f),
+        ruby_prism::Node::HashNode { .. } if !commented => {
             key(f);
             f.b.text(" ");
             hash_contents(f, &value.as_hash_node().expect("kind"));
@@ -360,12 +365,12 @@ pub fn assoc_node(f: &mut Formatter<'_>, node: &AssocNode<'_>) {
 
 /// Whether every key of a hash can print as a label: bare symbols that are
 /// identifiers, and any quoted or interpolated symbol. Splats do not count.
-fn all_labels(f: &Formatter<'_>, elements: &[Node<'_>]) -> bool {
+fn all_labels(f: &crate::format::Formatter<'_>, elements: &[ruby_prism::Node<'_>]) -> bool {
     elements
         .iter()
         .all(|element| match element.as_assoc_node().map(|a| a.key()) {
             None => true,
-            Some(Node::SymbolNode { .. }) => strings::symbol_can_be_label(
+            Some(ruby_prism::Node::SymbolNode { .. }) => strings::symbol_can_be_label(
                 f,
                 &element
                     .as_assoc_node()
@@ -374,34 +379,34 @@ fn all_labels(f: &Formatter<'_>, elements: &[Node<'_>]) -> bool {
                     .as_symbol_node()
                     .expect("kind"),
             ),
-            Some(Node::InterpolatedSymbolNode { .. }) => true,
+            Some(ruby_prism::Node::InterpolatedSymbolNode { .. }) => true,
             Some(_) => false,
         })
 }
 
 /// Prints hash elements with [`State::labels`] decided for this hash.
-fn hash_elements(f: &mut Formatter<'_>, elements: Vec<Node<'_>>) {
+fn hash_elements(f: &mut crate::format::Formatter<'_>, elements: Vec<ruby_prism::Node<'_>>) {
     let labels = all_labels(f, &elements);
     let previous = std::mem::replace(&mut f.calls.labels, labels);
     f.comma_separated(elements.into_iter());
     f.calls.labels = previous;
 }
 
-pub fn assoc_splat_node(f: &mut Formatter<'_>, node: &AssocSplatNode<'_>) {
+pub fn assoc_splat_node(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::AssocSplatNode<'_>) {
     f.b.text("**");
     if let Some(value) = node.value() {
         f.node(&value);
     }
 }
 
-pub fn block_argument_node(f: &mut Formatter<'_>, node: &BlockArgumentNode<'_>) {
+pub fn block_argument_node(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::BlockArgumentNode<'_>) {
     f.b.text("&");
     if let Some(expression) = node.expression() {
         f.node(&expression);
     }
 }
 
-pub fn block_node(f: &mut Formatter<'_>, node: &BlockNode<'_>) {
+pub fn block_node(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::BlockNode<'_>) {
     block(f, node, BlockStyle::Braces);
 }
 
@@ -427,7 +432,7 @@ enum BlockStyle {
     Predicate,
 }
 
-fn block(f: &mut Formatter<'_>, node: &BlockNode<'_>, style: BlockStyle) {
+fn block(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::BlockNode<'_>, style: BlockStyle) {
     let style = match style {
         BlockStyle::Braces if f.calls.in_predicate => BlockStyle::Predicate,
         BlockStyle::Braces if f.calls.in_command => BlockStyle::Source,
@@ -464,7 +469,7 @@ fn block(f: &mut Formatter<'_>, node: &BlockNode<'_>, style: BlockStyle) {
         }
         let parameters = node.parameters();
         if let Some(parameters) = &parameters
-            && matches!(parameters, Node::BlockParametersNode { .. })
+            && matches!(parameters, ruby_prism::Node::BlockParametersNode { .. })
         {
             f.b.text(" ");
             // `|a, b = {}|` never breaks inside: an empty container
@@ -477,13 +482,13 @@ fn block(f: &mut Formatter<'_>, node: &BlockNode<'_>, style: BlockStyle) {
         }
         // A comment on the opener line of an otherwise empty block heads or
         // trails the block node itself; either way it prints after the opener.
-        f.trailing_attached(&node.as_node(), AttachedSlot::Header);
-        f.trailing_attached(&node.as_node(), AttachedSlot::Trailing);
+        f.trailing_attached(&node.as_node(), crate::format::AttachedSlot::Header);
+        f.trailing_attached(&node.as_node(), crate::format::AttachedSlot::Trailing);
         let dangling = f.dangling(&node.as_node());
         match node.body() {
             // A body with `rescue`/`ensure` lays itself out, clauses at the
             // block's own column.
-            Some(body) if matches!(body, Node::BeginNode { .. }) => {
+            Some(body) if matches!(body, ruby_prism::Node::BeginNode { .. }) => {
                 in_body(f, |f| f.node(&body));
                 f.b.line(SPACE);
             }
@@ -513,7 +518,7 @@ fn block(f: &mut Formatter<'_>, node: &BlockNode<'_>, style: BlockStyle) {
     });
 }
 
-pub fn call_node(f: &mut Formatter<'_>, node: &CallNode<'_>) {
+pub fn call_node(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::CallNode<'_>) {
     match shape(f, node) {
         Shape::Unary => unary(f, node),
         Shape::Binary => binary(f, node),
@@ -556,7 +561,7 @@ pub(super) enum Shape {
     Method,
 }
 
-pub(super) fn shape(f: &Formatter<'_>, node: &CallNode<'_>) -> Shape {
+pub(super) fn shape(f: &crate::format::Formatter<'_>, node: &ruby_prism::CallNode<'_>) -> Shape {
     let name = node.name().as_slice();
     let argument_count = node.arguments().map_or(0, |a| a.arguments().len());
     if node.receiver().is_some() && node.call_operator_loc().is_none() {
@@ -568,7 +573,7 @@ pub(super) fn shape(f: &Formatter<'_>, node: &CallNode<'_>) -> Shape {
         }
         let message = node
             .message_loc()
-            .map(|location| &f.source[location.start_offset()..location.end_offset()]);
+            .map(|location| &f.source[location.start() as usize..location.end() as usize]);
         if argument_count == 0
             && node.block().is_none()
             && message.is_some_and(|message| [b"!".as_slice(), b"not", b"-", b"+", b"~"].contains(&message))
@@ -590,7 +595,7 @@ fn is_operator(name: &[u8]) -> bool {
         .is_some_and(|byte| byte.is_ascii() && !byte.is_ascii_alphanumeric() && *byte != b'_' && *byte != b'[')
 }
 
-fn unary(f: &mut Formatter<'_>, node: &CallNode<'_>) {
+fn unary(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::CallNode<'_>) {
     let receiver = node.receiver().expect("unary call has a receiver");
     let message = node.message_loc().expect("unary call has a message");
     f.text_of(&message);
@@ -611,7 +616,7 @@ fn unary(f: &mut Formatter<'_>, node: &CallNode<'_>) {
 
 /// `a + b` breaks after the operator with the right operand indented; `**`
 /// binds tightly enough to print without spaces.
-fn binary(f: &mut Formatter<'_>, node: &CallNode<'_>) {
+fn binary(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::CallNode<'_>) {
     let receiver = node.receiver().expect("binary call has a receiver");
     let operator = f.slice(&node.message_loc().expect("binary call has a message"));
     let argument = node
@@ -649,18 +654,18 @@ fn binary(f: &mut Formatter<'_>, node: &CallNode<'_>) {
 
 /// `recv.name = value`; a multi-value `recv.name = a, b` arrives as one bare
 /// array argument.
-fn attribute_write(f: &mut Formatter<'_>, node: &CallNode<'_>) {
+fn attribute_write(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::CallNode<'_>) {
     let arguments = node.arguments().expect("attribute write has a value").arguments();
     let value = arguments.iter().last().expect("attribute write has a value");
     let message = node.message_loc().expect("attribute write has a message");
-    let name_end =
-        message.end_offset() - usize::from(f.source[message.start_offset()..message.end_offset()].ends_with(b"="));
+    let name_end = message.end() as usize
+        - usize::from(f.source[message.start() as usize..message.end() as usize].ends_with(b"="));
     assign::assignment(
         f,
         |f| {
             f.node(&node.receiver().expect("attribute write has a receiver"));
             call_operator(f, node);
-            f.b.source(message.start_offset(), name_end);
+            f.b.source(message.start() as usize, name_end);
         },
         "=",
         &value,
@@ -668,7 +673,7 @@ fn attribute_write(f: &mut Formatter<'_>, node: &CallNode<'_>) {
 }
 
 /// Own-line comments printed one per line at the current indent.
-fn comment_lines(f: &mut Formatter<'_>, comments: &[Comment]) {
+fn comment_lines(f: &mut crate::format::Formatter<'_>, comments: &[crate::comments::Comment]) {
     for (i, comment) in comments.iter().enumerate() {
         if i > 0 {
             f.b.line(HARD);
@@ -679,7 +684,7 @@ fn comment_lines(f: &mut Formatter<'_>, comments: &[Comment]) {
 
 /// Own-line comments dangling after the last element of a container, each
 /// on its own line; they force the container open.
-fn dangling_lines(f: &mut Formatter<'_>, owner: &Node<'_>) {
+fn dangling_lines(f: &mut crate::format::Formatter<'_>, owner: &ruby_prism::Node<'_>) {
     let len = f.dangling_len(owner);
     if len > 0 {
         f.b.line(HARD);
@@ -696,9 +701,14 @@ fn dangling_lines(f: &mut Formatter<'_>, owner: &Node<'_>) {
 /// Prints a node through a custom layout, keeping the comments attached to
 /// it (and, when `dangling` is set, the own-line comments dangling on it,
 /// which lead a chain member). Local stand-in for `Formatter::with_comments`.
-fn with_comments(f: &mut Formatter<'_>, node: &Node<'_>, dangling: bool, build: impl FnOnce(&mut Formatter<'_>)) {
-    for index in 0..f.attached_len(node, AttachedSlot::Leading) {
-        let comment = f.attached_comment(node, AttachedSlot::Leading, index);
+fn with_comments(
+    f: &mut crate::format::Formatter<'_>,
+    node: &ruby_prism::Node<'_>,
+    dangling: bool,
+    build: impl FnOnce(&mut crate::format::Formatter<'_>),
+) {
+    for index in 0..f.attached_len(node, crate::format::AttachedSlot::Leading) {
+        let comment = f.attached_comment(node, crate::format::AttachedSlot::Leading, index);
         f.comment(&comment);
         f.b.line(HARD);
     }
@@ -711,11 +721,11 @@ fn with_comments(f: &mut Formatter<'_>, node: &Node<'_>, dangling: bool, build: 
 
 /// Own-line comments dangling on a call that sit before its name: those
 /// after it belong to its argument list (see [`paren_args`]).
-fn print_leading_dangling(f: &mut Formatter<'_>, node: &Node<'_>) {
+fn print_leading_dangling(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::Node<'_>) {
     let name_start = node
         .as_call_node()
         .and_then(|c| c.message_loc())
-        .map_or(usize::MAX, |l| l.start_offset());
+        .map_or(usize::MAX, |l| l.start() as usize);
     for index in 0..f.dangling_len(node) {
         let comment = f.dangling_comment(node, index);
         if comment.start < name_start {
@@ -728,17 +738,21 @@ fn print_leading_dangling(f: &mut Formatter<'_>, node: &Node<'_>) {
 /// The last member of a chain is the node the caller printed through
 /// `f.node`, which already emits its leading and trailing comments; only
 /// the own-line comments dangling on it remain.
-fn with_dangling_only(f: &mut Formatter<'_>, node: &Node<'_>, build: impl FnOnce(&mut Formatter<'_>)) {
+fn with_dangling_only(
+    f: &mut crate::format::Formatter<'_>,
+    node: &ruby_prism::Node<'_>,
+    build: impl FnOnce(&mut crate::format::Formatter<'_>),
+) {
     print_leading_dangling(f, node);
     build(f);
 }
 
-fn print_chain_trailing(f: &mut Formatter<'_>, node: &Node<'_>) {
+fn print_chain_trailing(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::Node<'_>) {
     // A same-line comment counts towards the member's width, so wide ones
     // break the member's arguments or block; the chain breaks regardless.
-    let len = f.attached_len(node, AttachedSlot::Trailing);
+    let len = f.attached_len(node, crate::format::AttachedSlot::Trailing);
     for index in 0..len {
-        let comment = f.attached_comment(node, AttachedSlot::Trailing, index);
+        let comment = f.attached_comment(node, crate::format::AttachedSlot::Trailing, index);
         if !comment.own_line {
             f.b.text(" ");
             f.comment(&comment);
@@ -746,14 +760,14 @@ fn print_chain_trailing(f: &mut Formatter<'_>, node: &Node<'_>) {
         }
     }
     for index in 0..len {
-        let comment = f.attached_comment(node, AttachedSlot::Trailing, index);
+        let comment = f.attached_comment(node, crate::format::AttachedSlot::Trailing, index);
         if comment.own_line {
             f.trailing_comments(std::slice::from_ref(&comment));
         }
     }
 }
 
-fn call_operator(f: &mut Formatter<'_>, node: &CallNode<'_>) {
+fn call_operator(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::CallNode<'_>) {
     if let Some(operator) = node.call_operator_loc() {
         let text = if f.slice(&operator) == "&." { "&." } else { "." };
         f.b.text(text);
@@ -765,34 +779,34 @@ fn call_operator(f: &mut Formatter<'_>, node: &CallNode<'_>) {
 /// Under a `redundant_self` policy, so does a literal `self` receiver:
 /// `self.a.b.c` counts the same as `a.b.c`, whichever spelling the source
 /// has.
-fn is_chain_member(f: &Formatter<'_>, node: &CallNode<'_>) -> bool {
+fn is_chain_member(f: &crate::format::Formatter<'_>, node: &ruby_prism::CallNode<'_>) -> bool {
     node.receiver().is_some()
         && node.call_operator_loc().is_some()
         && node.message_loc().is_some()
         && !node.is_attribute_write()
         && !(node.arguments().is_some() && !parenthesised(f, node))
-        && !(f.options.redundant_self != RedundantSelf::Preserve
-            && matches!(node.receiver(), Some(Node::SelfNode { .. })))
+        && !(f.options.redundant_self != crate::options::RedundantSelf::Preserve
+            && matches!(node.receiver(), Some(ruby_prism::Node::SelfNode { .. })))
 }
 
-fn method_call(f: &mut Formatter<'_>, node: &CallNode<'_>) {
+fn method_call(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::CallNode<'_>) {
     if is_chain_member(f, node) {
-        let mut inner: Vec<CallNode<'_>> = Vec::new();
+        let mut inner: Vec<ruby_prism::CallNode<'_>> = Vec::new();
         let mut receiver = node.receiver();
         while let Some(call) = receiver
             .as_ref()
-            .and_then(Node::as_call_node)
+            .and_then(ruby_prism::Node::as_call_node)
             .filter(|call| is_chain_member(f, call))
         {
             receiver = call.receiver();
             inner.push(call);
         }
-        let members: Vec<&CallNode<'_>> = inner.iter().rev().chain(std::iter::once(node)).collect();
+        let members: Vec<&ruby_prism::CallNode<'_>> = inner.iter().rev().chain(std::iter::once(node)).collect();
         let weight = members.len() + members.iter().filter(|m| has_block(m)).count();
         let threshold = if f
             .calls
             .compact_chain_statements
-            .contains(&node.location().start_offset())
+            .contains(&(node.location().start() as usize))
         {
             f.options.compact_chain_break_threshold
         } else {
@@ -826,7 +840,7 @@ fn method_call(f: &mut Formatter<'_>, node: &CallNode<'_>) {
             a.arguments().len() == 1
                 && matches!(
                     a.arguments().first(),
-                    Some(Node::IfNode { .. } | Node::UnlessNode { .. })
+                    Some(ruby_prism::Node::IfNode { .. } | ruby_prism::Node::UnlessNode { .. })
                 )
         });
     if sole_conditional {
@@ -875,23 +889,28 @@ fn method_call(f: &mut Formatter<'_>, node: &CallNode<'_>) {
         // several lines breaks the argument list with it.
         f.group(|f| {
             in_command(f, true, |f| {
-                let prefix = measured(f, |f| {
+                let prefix = |f: &mut crate::format::Formatter<'_>| {
                     receiver_and_name(f, node);
                     f.b.text(" ");
-                });
-                // A receiver's continuation lines align twice the prefix in;
-                // past the line width the arguments fall back to the call's
-                // own column.
-                let prefix = if unaligned_command(f, node)
+                };
+                // Continuation lines align under the first argument, wherever
+                // the prefix leaves it. With a receiver, an argument more
+                // than `max_command_alignment` columns past the start of the
+                // call keeps the call's indentation instead.
+                if unaligned_command(f, node)
                     || f.options.max_command_alignment == 0
-                    || (node.receiver().is_some() && prefix > f.options.max_command_alignment)
                     || consistent_sole_argument(f, arguments.as_ref(), block_argument.as_ref())
                 {
-                    0
+                    prefix(f);
+                    argument_list(f, arguments.as_ref(), block_argument.as_ref());
                 } else {
-                    prefix
-                };
-                command_args(f, arguments.as_ref(), block_argument.as_ref(), prefix);
+                    let limit = if node.receiver().is_some() {
+                        f.options.max_command_alignment
+                    } else {
+                        usize::MAX
+                    };
+                    command_args(f, prefix, arguments.as_ref(), block_argument.as_ref(), limit);
+                }
             })
         });
     } else {
@@ -913,7 +932,7 @@ fn method_call(f: &mut Formatter<'_>, node: &CallNode<'_>) {
         };
         let previous = std::mem::replace(&mut f.calls.compact_chain_statements, compact_chain_statements);
         let style = match (command, arguments.as_ref().map(|a| a.arguments().first())) {
-            (true, Some(Some(Node::ParenthesesNode { .. }))) => BlockStyle::ForcedSource,
+            (true, Some(Some(ruby_prism::Node::ParenthesesNode { .. }))) => BlockStyle::ForcedSource,
             (true, _) => BlockStyle::ForcedDo,
             (false, _) => BlockStyle::Braces,
         };
@@ -922,10 +941,10 @@ fn method_call(f: &mut Formatter<'_>, node: &CallNode<'_>) {
     }
 }
 
-fn statement_starts(body: Option<Node<'_>>) -> Vec<usize> {
+fn statement_starts(body: Option<ruby_prism::Node<'_>>) -> Vec<usize> {
     body.and_then(|b| {
         b.as_statements_node()
-            .map(|s| s.body().iter().map(|n| n.location().start_offset()).collect())
+            .map(|s| s.body().iter().map(|n| n.location().start() as usize).collect())
     })
     .unwrap_or_default()
 }
@@ -935,9 +954,9 @@ fn statement_starts(body: Option<Node<'_>>) -> Vec<usize> {
 /// instead of the argument column, so the closing delimiter lines up with the
 /// start of the command.
 fn consistent_sole_argument(
-    f: &Formatter<'_>,
-    arguments: Option<&ArgumentsNode<'_>>,
-    block_argument: Option<&Node<'_>>,
+    f: &crate::format::Formatter<'_>,
+    arguments: Option<&ruby_prism::ArgumentsNode<'_>>,
+    block_argument: Option<&ruby_prism::Node<'_>>,
 ) -> bool {
     if f.options.delimited_argument_alignment == crate::options::DelimitedArgumentAlignment::Aligned
         || block_argument.is_some()
@@ -951,13 +970,13 @@ fn consistent_sole_argument(
         return false;
     }
     match arguments.arguments().first() {
-        Some(Node::ArrayNode { .. }) => arguments
+        Some(ruby_prism::Node::ArrayNode { .. }) => arguments
             .arguments()
             .first()
             .and_then(|a| a.as_array_node())
             .is_some_and(|a| a.opening_loc().is_some()),
-        Some(Node::HashNode { .. } | Node::LambdaNode { .. }) => true,
-        Some(Node::CallNode { .. }) => arguments
+        Some(ruby_prism::Node::HashNode { .. } | ruby_prism::Node::LambdaNode { .. }) => true,
+        Some(ruby_prism::Node::CallNode { .. }) => arguments
             .arguments()
             .first()
             .and_then(|a| a.as_call_node())
@@ -969,10 +988,10 @@ fn consistent_sole_argument(
 /// Command calls whose continuation lines sit at the enclosing indent rather
 /// than under the first argument: calls configured by name, `private def ...`,
 /// and calls on a receiver that is itself a command call with a `do` block.
-fn unaligned_command(f: &Formatter<'_>, node: &CallNode<'_>) -> bool {
+fn unaligned_command(f: &crate::format::Formatter<'_>, node: &ruby_prism::CallNode<'_>) -> bool {
     if node
         .arguments()
-        .is_some_and(|a| matches!(a.arguments().first(), Some(Node::DefNode { .. })))
+        .is_some_and(|a| matches!(a.arguments().first(), Some(ruby_prism::Node::DefNode { .. })))
     {
         return true;
     }
@@ -996,7 +1015,9 @@ fn unaligned_command(f: &Formatter<'_>, node: &CallNode<'_>) -> bool {
 }
 
 /// A call's `block` is either a real block or a `&blk` argument.
-fn split_block<'pr>(block: Option<Node<'pr>>) -> (Option<BlockNode<'pr>>, Option<Node<'pr>>) {
+fn split_block<'pr>(
+    block: Option<ruby_prism::Node<'pr>>,
+) -> (Option<ruby_prism::BlockNode<'pr>>, Option<ruby_prism::Node<'pr>>) {
     match block {
         Some(node) => match node.as_block_node() {
             Some(block_node) => (Some(block_node), None),
@@ -1006,15 +1027,16 @@ fn split_block<'pr>(block: Option<Node<'pr>>) -> (Option<BlockNode<'pr>>, Option
     }
 }
 
-fn has_trailing_comments(f: &Formatter<'_>, node: &Node<'_>) -> bool {
+fn has_trailing_comments(f: &crate::format::Formatter<'_>, node: &ruby_prism::Node<'_>) -> bool {
     f.has_trailing_comments(node)
 }
 
-fn has_block(node: &CallNode<'_>) -> bool {
-    node.block().is_some_and(|b| matches!(b, Node::BlockNode { .. }))
+fn has_block(node: &ruby_prism::CallNode<'_>) -> bool {
+    node.block()
+        .is_some_and(|b| matches!(b, ruby_prism::Node::BlockNode { .. }))
 }
 
-fn receiver_and_name(f: &mut Formatter<'_>, node: &CallNode<'_>) {
+fn receiver_and_name(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::CallNode<'_>) {
     match node.receiver() {
         Some(receiver) if omits_self(f, node, &receiver) => {}
         Some(receiver) => {
@@ -1032,7 +1054,7 @@ fn receiver_and_name(f: &mut Formatter<'_>, node: &CallNode<'_>) {
 /// Whether the arguments of a call are printed in parentheses: as written,
 /// or as the parentheses policies decide. Operators, index and attribute
 /// writes keep the source's spelling.
-pub(super) fn parenthesised(f: &Formatter<'_>, node: &CallNode<'_>) -> bool {
+pub(super) fn parenthesised(f: &crate::format::Formatter<'_>, node: &ruby_prism::CallNode<'_>) -> bool {
     let written = node.opening_loc().is_some();
     if !matches!(shape(f, node), Shape::Method) {
         return written;
@@ -1041,7 +1063,8 @@ pub(super) fn parenthesised(f: &Formatter<'_>, node: &CallNode<'_>) -> bool {
     // Spelled bare, the name would read as a constant, a local variable or
     // the `.()` shorthand.
     let bare_reads_differently = !identifier_name(name) || node.message_loc().is_none() || f.members.is_shadowed(node);
-    let has_arguments = node.arguments().is_some() || matches!(node.block(), Some(Node::BlockArgumentNode { .. }));
+    let has_arguments =
+        node.arguments().is_some() || matches!(node.block(), Some(ruby_prism::Node::BlockArgumentNode { .. }));
     if has_arguments {
         let exempt = Exempt {
             require: policy_exempt(f, node),
@@ -1057,11 +1080,11 @@ pub(super) fn parenthesised(f: &Formatter<'_>, node: &CallNode<'_>) -> bool {
         );
     }
     match (written, f.options.method_call_without_args_parentheses) {
-        (true, MethodCallParentheses::OmitParentheses) => {
+        (true, crate::options::MethodCallParentheses::OmitParentheses) => {
             bare_reads_differently || allowed_method(f, name) || f.has_dangling(&node.as_node())
         }
         (true, _) => true,
-        (false, MethodCallParentheses::RequireParentheses) => {
+        (false, crate::options::MethodCallParentheses::RequireParentheses) => {
             !policy_exempt(f, node) && node.block().is_none() && f.members.is_member_call(node)
         }
         (false, _) => false,
@@ -1082,15 +1105,15 @@ struct Exempt {
 /// among its arguments, no comment inside them, and no argument that needs
 /// them (see [`arguments_need_parentheses`]).
 fn arguments_parenthesised(
-    f: &Formatter<'_>,
-    owner: &Node<'_>,
+    f: &crate::format::Formatter<'_>,
+    owner: &ruby_prism::Node<'_>,
     written: bool,
     exempt: Exempt,
-    arguments: Option<&ArgumentsNode<'_>>,
-    block: Option<Node<'_>>,
+    arguments: Option<&ruby_prism::ArgumentsNode<'_>>,
+    block: Option<ruby_prism::Node<'_>>,
 ) -> bool {
     match (written, f.options.method_call_with_args_parentheses) {
-        (true, MethodCallParentheses::OmitParentheses) => {
+        (true, crate::options::MethodCallParentheses::OmitParentheses) => {
             let (block_node, block_argument) = split_block(block);
             exempt.omit
                 || block_node.is_some()
@@ -1100,7 +1123,7 @@ fn arguments_parenthesised(
                 || arguments_need_parentheses(f, arguments, block_argument.as_ref())
         }
         (true, _) => true,
-        (false, MethodCallParentheses::RequireParentheses) => !exempt.require,
+        (false, crate::options::MethodCallParentheses::RequireParentheses) => !exempt.require,
         (false, _) => false,
     }
 }
@@ -1112,14 +1135,14 @@ fn arguments_parenthesised(
 /// or `...`, and a value-omitted label (`foo a, b:` would take the next
 /// line as the value).
 fn arguments_need_parentheses(
-    f: &Formatter<'_>,
-    arguments: Option<&ArgumentsNode<'_>>,
-    block_argument: Option<&Node<'_>>,
+    f: &crate::format::Formatter<'_>,
+    arguments: Option<&ruby_prism::ArgumentsNode<'_>>,
+    block_argument: Option<&ruby_prism::Node<'_>>,
 ) -> bool {
     let first_start = arguments
         .and_then(|a| a.arguments().first())
-        .map(|argument| argument.location().start_offset())
-        .or_else(|| block_argument.map(|argument| argument.location().start_offset()));
+        .map(|argument| argument.location().start() as usize)
+        .or_else(|| block_argument.map(|argument| argument.location().start() as usize));
     let Some(first_start) = first_start else {
         return true;
     };
@@ -1128,21 +1151,21 @@ fn arguments_need_parentheses(
         return true;
     }
     arguments.iter().flat_map(|a| a.arguments().iter()).any(|argument| {
-        super::control::is_assignment(&argument)
+        crate::format::control::is_assignment(&argument)
             || matches!(
                 argument,
-                Node::IfNode { .. }
-                    | Node::UnlessNode { .. }
-                    | Node::WhileNode { .. }
-                    | Node::UntilNode { .. }
-                    | Node::CaseNode { .. }
-                    | Node::CaseMatchNode { .. }
-                    | Node::AndNode { .. }
-                    | Node::OrNode { .. }
-                    | Node::RescueModifierNode { .. }
-                    | Node::MatchPredicateNode { .. }
-                    | Node::MatchRequiredNode { .. }
-                    | Node::ForwardingArgumentsNode { .. }
+                ruby_prism::Node::IfNode { .. }
+                    | ruby_prism::Node::UnlessNode { .. }
+                    | ruby_prism::Node::WhileNode { .. }
+                    | ruby_prism::Node::UntilNode { .. }
+                    | ruby_prism::Node::CaseNode { .. }
+                    | ruby_prism::Node::CaseMatchNode { .. }
+                    | ruby_prism::Node::AndNode { .. }
+                    | ruby_prism::Node::OrNode { .. }
+                    | ruby_prism::Node::RescueModifierNode { .. }
+                    | ruby_prism::Node::MatchPredicateNode { .. }
+                    | ruby_prism::Node::MatchRequiredNode { .. }
+                    | ruby_prism::Node::ForwardingArgumentsNode { .. }
             )
             || argument
                 .as_call_node()
@@ -1151,7 +1174,7 @@ fn arguments_need_parentheses(
                 hash.elements().iter().any(|element| {
                     element
                         .as_assoc_node()
-                        .is_some_and(|assoc| matches!(assoc.value(), Node::ImplicitNode { .. }))
+                        .is_some_and(|assoc| matches!(assoc.value(), ruby_prism::Node::ImplicitNode { .. }))
                 })
             })
     })
@@ -1159,13 +1182,13 @@ fn arguments_need_parentheses(
 
 /// Whether a call prints its receiver: one it has, unless it is a `self.`
 /// dropped by `omit_self`.
-pub(super) fn prints_receiver(f: &Formatter<'_>, node: &CallNode<'_>) -> bool {
+pub(super) fn prints_receiver(f: &crate::format::Formatter<'_>, node: &ruby_prism::CallNode<'_>) -> bool {
     node.receiver().is_some_and(|receiver| !omits_self(f, node, &receiver))
 }
 
 /// Whether a receiverless call is printed with a `self.` receiver.
-fn requires_self(f: &Formatter<'_>, node: &CallNode<'_>) -> bool {
-    f.options.redundant_self == RedundantSelf::RequireSelf
+fn requires_self(f: &crate::format::Formatter<'_>, node: &ruby_prism::CallNode<'_>) -> bool {
+    f.options.redundant_self == crate::options::RedundantSelf::RequireSelf
         && matches!(shape(f, node), Shape::Method)
         && !policy_exempt(f, node)
         && f.members.is_member_call(node)
@@ -1173,10 +1196,14 @@ fn requires_self(f: &Formatter<'_>, node: &CallNode<'_>) -> bool {
 
 /// Whether a written `self.` receiver is dropped: the bare name must still
 /// read as the same call, and no comment may be attached to the `self`.
-fn omits_self(f: &Formatter<'_>, node: &CallNode<'_>, receiver: &Node<'_>) -> bool {
+fn omits_self(
+    f: &crate::format::Formatter<'_>,
+    node: &ruby_prism::CallNode<'_>,
+    receiver: &ruby_prism::Node<'_>,
+) -> bool {
     let name = node.name().as_slice();
-    f.options.redundant_self == RedundantSelf::OmitSelf
-        && matches!(receiver, Node::SelfNode { .. })
+    f.options.redundant_self == crate::options::RedundantSelf::OmitSelf
+        && matches!(receiver, ruby_prism::Node::SelfNode { .. })
         && node
             .call_operator_loc()
             .is_some_and(|operator| f.slice(&operator) == ".")
@@ -1237,68 +1264,22 @@ const RUBY_KEYWORDS: [&[u8]; 41] = [
 
 /// A call exempt from the policies: a configured allowed method, or a call
 /// in macro position.
-fn policy_exempt(f: &Formatter<'_>, node: &CallNode<'_>) -> bool {
+fn policy_exempt(f: &crate::format::Formatter<'_>, node: &ruby_prism::CallNode<'_>) -> bool {
     allowed_method(f, node.name().as_slice()) || f.members.in_macro_position(node)
 }
 
-fn allowed_method(f: &Formatter<'_>, name: &[u8]) -> bool {
+fn allowed_method(f: &crate::format::Formatter<'_>, name: &[u8]) -> bool {
     f.options
         .allowed_methods
         .iter()
         .any(|allowed| allowed.as_bytes() == name)
 }
 
-/// Builds `build`'s docs, keeps them, and reports the width of the text after
-/// their last possible line break: the column a command call's arguments
-/// align to.
-fn measured(f: &mut Formatter<'_>, build: impl FnOnce(&mut Formatter<'_>)) -> usize {
-    f.b.push_target();
-    build(f);
-    let docs = f.b.pop_target();
-    let width = trailing_width(&f.b, docs, f.source);
-    f.b.append(docs);
-    width
-}
-
-fn trailing_width(builder: &Builder, docs: Fragment, source: &[u8]) -> usize {
-    let mut width = 0;
-    walk_trailing_width(builder, docs, source, &mut width);
-    width
-}
-
-fn walk_trailing_width(builder: &Builder, docs: Fragment, source: &[u8], width: &mut usize) {
-    for doc in builder.iter(docs) {
-        match doc {
-            Doc::Text(span) => {
-                let text = builder.text_contents(*span);
-                *width += if text.is_ascii() {
-                    text.len()
-                } else {
-                    text.chars().count()
-                };
-            }
-            Doc::Source(span) => {
-                let text = std::str::from_utf8(&source[span.range()]).expect("the source was validated as UTF-8");
-                *width += if text.is_ascii() {
-                    text.len()
-                } else {
-                    text.chars().count()
-                };
-            }
-            Doc::Line(_) => *width = 0,
-            Doc::Group(group) => walk_trailing_width(builder, group.contents, source, width),
-            Doc::Indent(contents) | Doc::Align(_, contents) => walk_trailing_width(builder, *contents, source, width),
-            Doc::IfBreak { flat, .. } => walk_trailing_width(builder, *flat, source, width),
-            Doc::LineSuffix { .. } | Doc::BreakParent | Doc::Trim => {}
-        }
-    }
-}
-
 /// Three or more chained calls (a block counts as one more) print with every
 /// `.call` on its own indented line once they no longer fit. When the only
 /// arguments in the chain belong to its last call, the dots stay together and
 /// those arguments break first.
-fn chain(f: &mut Formatter<'_>, members: &[&CallNode<'_>]) {
+fn chain(f: &mut crate::format::Formatter<'_>, members: &[&ruby_prism::CallNode<'_>]) {
     let head = members
         .first()
         .expect("chain has members")
@@ -1311,13 +1292,14 @@ fn chain(f: &mut Formatter<'_>, members: &[&CallNode<'_>]) {
         (has_block(m) && !last) || (parenthesised(f, m) && (!last || has_block(m)))
     });
     let last = members.last().expect("chain has members");
-    let member_with_comments = |f: &mut Formatter<'_>, member: &CallNode<'_>, layout: MemberLayout| {
-        if std::ptr::eq(member, *last) {
-            with_dangling_only(f, &member.as_node(), |f| chain_member(f, member, layout));
-        } else {
-            with_comments(f, &member.as_node(), true, |f| chain_member(f, member, layout));
-        }
-    };
+    let member_with_comments =
+        |f: &mut crate::format::Formatter<'_>, member: &ruby_prism::CallNode<'_>, layout: MemberLayout| {
+            if std::ptr::eq(member, *last) {
+                with_dangling_only(f, &member.as_node(), |f| chain_member(f, member, layout));
+            } else {
+                with_comments(f, &member.as_node(), true, |f| chain_member(f, member, layout));
+            }
+        };
     // A bracketed array, hash or backtick head keeps the first `.call(args)`
     // on its line; that member's block alone sits inside the chain's indent,
     // so its body indents one level deeper than the `.call`s after it.
@@ -1325,7 +1307,9 @@ fn chain(f: &mut Formatter<'_>, members: &[&CallNode<'_>]) {
     let members_after_head = if literal { &members[1..] } else { members };
     // The head member shares the group with the dots: its arguments
     // breaking puts every later `.call` on its own line.
-    let with_head_member = |f: &mut Formatter<'_>, layout: MemberLayout, rest: &dyn Fn(&mut Formatter<'_>)| {
+    let with_head_member = |f: &mut crate::format::Formatter<'_>,
+                            layout: MemberLayout,
+                            rest: &dyn Fn(&mut crate::format::Formatter<'_>)| {
         f.group(|f| {
             if literal {
                 member_with_comments(f, members[0], layout);
@@ -1352,7 +1336,7 @@ fn chain(f: &mut Formatter<'_>, members: &[&CallNode<'_>]) {
         });
         return;
     }
-    let dots = |f: &mut Formatter<'_>| {
+    let dots = |f: &mut crate::format::Formatter<'_>| {
         with_head_member(f, MemberLayout::Name, &|f| {
             f.indent(|f| {
                 for member in members_after_head {
@@ -1376,10 +1360,12 @@ fn chain(f: &mut Formatter<'_>, members: &[&CallNode<'_>]) {
     }
 }
 
-fn literal_head(f: &Formatter<'_>, head: &Node<'_>) -> bool {
+fn literal_head(f: &crate::format::Formatter<'_>, head: &ruby_prism::Node<'_>) -> bool {
     match head {
-        Node::HashNode { .. } | Node::XStringNode { .. } | Node::InterpolatedXStringNode { .. } => true,
-        Node::ArrayNode { .. } => prints_bracketed(f, &head.as_array_node().expect("kind")),
+        ruby_prism::Node::HashNode { .. }
+        | ruby_prism::Node::XStringNode { .. }
+        | ruby_prism::Node::InterpolatedXStringNode { .. } => true,
+        ruby_prism::Node::ArrayNode { .. } => prints_bracketed(f, &head.as_array_node().expect("kind")),
         _ => false,
     }
 }
@@ -1395,7 +1381,7 @@ enum MemberLayout {
     Full,
 }
 
-fn chain_member(f: &mut Formatter<'_>, member: &CallNode<'_>, layout: MemberLayout) {
+fn chain_member(f: &mut crate::format::Formatter<'_>, member: &ruby_prism::CallNode<'_>, layout: MemberLayout) {
     call_operator(f, member);
     f.text_of(&member.message_loc().expect("chain member has a message"));
     if matches!(layout, MemberLayout::Name) {
@@ -1418,10 +1404,10 @@ fn chain_member(f: &mut Formatter<'_>, member: &CallNode<'_>, layout: MemberLayo
 /// `(a, b)`, one argument per line with a trailing comma when broken. Ruby
 /// forbids the comma after a block pass or `...`.
 fn paren_args(
-    f: &mut Formatter<'_>,
-    owner: &Node<'_>,
-    arguments: Option<&ArgumentsNode<'_>>,
-    block_argument: Option<&Node<'_>>,
+    f: &mut crate::format::Formatter<'_>,
+    owner: &ruby_prism::Node<'_>,
+    arguments: Option<&ruby_prism::ArgumentsNode<'_>>,
+    block_argument: Option<&ruby_prism::Node<'_>>,
 ) {
     if arguments.is_none() && block_argument.is_none() {
         f.b.text("()");
@@ -1445,10 +1431,10 @@ enum Parens {
 /// that passes none has checked there are none. The caller supplies the
 /// group and has printed the name.
 fn wrapped_arguments(
-    f: &mut Formatter<'_>,
-    owner: Option<&Node<'_>>,
-    arguments: Option<&ArgumentsNode<'_>>,
-    block_argument: Option<&Node<'_>>,
+    f: &mut crate::format::Formatter<'_>,
+    owner: Option<&ruby_prism::Node<'_>>,
+    arguments: Option<&ruby_prism::ArgumentsNode<'_>>,
+    block_argument: Option<&ruby_prism::Node<'_>>,
     parens: Parens,
     trailing: bool,
 ) {
@@ -1468,8 +1454,9 @@ fn wrapped_arguments(
             let opening = owner
                 .as_call_node()
                 .and_then(|c| c.opening_loc())
-                .map_or(0, |l| l.start_offset());
-            let comments: Vec<Comment> = f.dangling(owner).into_iter().filter(|c| c.start > opening).collect();
+                .map_or(0, |l| l.start() as usize);
+            let comments: Vec<crate::comments::Comment> =
+                f.dangling(owner).into_iter().filter(|c| c.start > opening).collect();
             if !comments.is_empty() {
                 f.b.line(HARD);
                 comment_lines(f, &comments);
@@ -1484,10 +1471,10 @@ fn wrapped_arguments(
 }
 
 /// Omits a trailing comma after `...` or a command call (`foo(bar baz)`).
-fn allows_trailing_comma(f: &Formatter<'_>, arguments: &ArgumentsNode<'_>) -> bool {
+fn allows_trailing_comma(f: &crate::format::Formatter<'_>, arguments: &ruby_prism::ArgumentsNode<'_>) -> bool {
     match arguments.arguments().last() {
-        Some(Node::ForwardingArgumentsNode { .. }) => false,
-        Some(Node::CallNode { .. }) => {
+        Some(ruby_prism::Node::ForwardingArgumentsNode { .. }) => false,
+        Some(ruby_prism::Node::CallNode { .. }) => {
             let call = arguments
                 .arguments()
                 .last()
@@ -1500,21 +1487,25 @@ fn allows_trailing_comma(f: &Formatter<'_>, arguments: &ArgumentsNode<'_>) -> bo
 }
 
 /// A method call whose arguments (or block pass) have no parentheses.
-pub(super) fn is_command(f: &Formatter<'_>, node: &CallNode<'_>) -> bool {
+pub(super) fn is_command(f: &crate::format::Formatter<'_>, node: &ruby_prism::CallNode<'_>) -> bool {
     matches!(shape(f, node), Shape::Method)
         && !parenthesised(f, node)
-        && (node.arguments().is_some() || matches!(node.block(), Some(Node::BlockArgumentNode { .. })))
+        && (node.arguments().is_some() || matches!(node.block(), Some(ruby_prism::Node::BlockArgumentNode { .. })))
 }
 
 /// `recv[args]`. The receiver shares the group, so a receiver that had to
 /// break leaves the brackets broken too.
-fn index(f: &mut Formatter<'_>, node: &CallNode<'_>, exclude: Option<&Node<'_>>) {
-    let exclude_offset = exclude.map(|n| n.location().start_offset());
+fn index(
+    f: &mut crate::format::Formatter<'_>,
+    node: &ruby_prism::CallNode<'_>,
+    exclude: Option<&ruby_prism::Node<'_>>,
+) {
+    let exclude_offset = exclude.map(|n| n.location().start());
     let arguments = node.arguments();
-    let indexes: Vec<Node<'_>> = arguments
+    let indexes: Vec<ruby_prism::Node<'_>> = arguments
         .iter()
         .flat_map(|a| a.arguments().iter())
-        .filter(|n| Some(n.location().start_offset()) != exclude_offset)
+        .filter(|n| Some(n.location().start()) != exclude_offset)
         .collect();
     f.group(|f| {
         f.node(&node.receiver().expect("index call has a receiver"));
@@ -1532,18 +1523,24 @@ fn index(f: &mut Formatter<'_>, node: &CallNode<'_>, exclude: Option<&Node<'_>>)
     });
 }
 
-/// Arguments without parentheses: `foo a, b` continues under the first
-/// argument, `prefix` units in. The caller supplies the group.
+/// `prefix`, then arguments without parentheses: `foo a, b` continues under
+/// the first argument, at most `limit` columns past the start of `prefix`.
+/// The caller supplies the group.
 fn command_args(
-    f: &mut Formatter<'_>,
-    arguments: Option<&ArgumentsNode<'_>>,
-    block_argument: Option<&Node<'_>>,
-    prefix: usize,
+    f: &mut crate::format::Formatter<'_>,
+    prefix: impl FnOnce(&mut crate::format::Formatter<'_>),
+    arguments: Option<&ruby_prism::ArgumentsNode<'_>>,
+    block_argument: Option<&ruby_prism::Node<'_>>,
+    limit: usize,
 ) {
-    f.align(prefix, |f| argument_list(f, arguments, block_argument));
+    f.hang(limit, prefix, |f| argument_list(f, arguments, block_argument));
 }
 
-fn argument_list(f: &mut Formatter<'_>, arguments: Option<&ArgumentsNode<'_>>, block_argument: Option<&Node<'_>>) {
+fn argument_list(
+    f: &mut crate::format::Formatter<'_>,
+    arguments: Option<&ruby_prism::ArgumentsNode<'_>>,
+    block_argument: Option<&ruby_prism::Node<'_>>,
+) {
     let positional = arguments.map_or(0, |a| a.arguments().len());
     if let Some(arguments) = arguments {
         // An own-line comment before the first argument leads the list.
@@ -1560,24 +1557,27 @@ fn argument_list(f: &mut Formatter<'_>, arguments: Option<&ArgumentsNode<'_>>, b
     }
 }
 
-fn trailing_comma(f: &mut Formatter<'_>) {
+fn trailing_comma(f: &mut crate::format::Formatter<'_>) {
     if f.options.trailing_commas {
         f.if_break(|f| f.b.text(","), |_| {});
     }
 }
 
-pub fn forwarding_arguments_node(f: &mut Formatter<'_>, _node: &ForwardingArgumentsNode<'_>) {
+pub fn forwarding_arguments_node(
+    f: &mut crate::format::Formatter<'_>,
+    _node: &ruby_prism::ForwardingArgumentsNode<'_>,
+) {
     f.b.text("...");
 }
 
-pub fn forwarding_super_node(f: &mut Formatter<'_>, node: &ForwardingSuperNode<'_>) {
+pub fn forwarding_super_node(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::ForwardingSuperNode<'_>) {
     f.b.text("super");
     if let Some(block_node) = node.block() {
         block(f, &block_node, BlockStyle::Braces);
     }
 }
 
-pub fn hash_node(f: &mut Formatter<'_>, node: &HashNode<'_>) {
+pub fn hash_node(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::HashNode<'_>) {
     if node.elements().is_empty() {
         empty_container(f, "{", "}", &node.as_node());
         return;
@@ -1587,7 +1587,7 @@ pub fn hash_node(f: &mut Formatter<'_>, node: &HashNode<'_>) {
 
 /// `{ a: 1 }` without a group of its own, so the caller decides when it
 /// breaks.
-fn hash_contents(f: &mut Formatter<'_>, node: &HashNode<'_>) {
+fn hash_contents(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::HashNode<'_>) {
     if node.elements().is_empty() {
         // An empty hash value opens across lines with its parent: `{\n}`.
         f.b.text("{");
@@ -1611,18 +1611,18 @@ fn hash_contents(f: &mut Formatter<'_>, node: &HashNode<'_>) {
     f.b.text("}");
 }
 
-pub fn keyword_hash_node(f: &mut Formatter<'_>, node: &KeywordHashNode<'_>) {
+pub fn keyword_hash_node(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::KeywordHashNode<'_>) {
     hash_elements(f, node.elements().iter().collect());
 }
 
-pub fn splat_node(f: &mut Formatter<'_>, node: &SplatNode<'_>) {
+pub fn splat_node(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::SplatNode<'_>) {
     f.b.text("*");
     if let Some(expression) = node.expression() {
         f.node(&expression);
     }
 }
 
-pub fn super_node(f: &mut Formatter<'_>, node: &SuperNode<'_>) {
+pub fn super_node(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::SuperNode<'_>) {
     f.b.text("super");
     let (block_node, block_argument) = split_block(node.block());
     let arguments = node.arguments();
@@ -1657,8 +1657,13 @@ pub fn super_node(f: &mut Formatter<'_>, node: &SuperNode<'_>) {
         });
     } else if has_arguments {
         f.group(|f| {
-            f.b.text(" ");
-            command_args(f, arguments.as_ref(), block_argument.as_ref(), "super ".len());
+            command_args(
+                f,
+                |f| f.b.text(" "),
+                arguments.as_ref(),
+                block_argument.as_ref(),
+                usize::MAX,
+            );
         });
     }
     if let Some(block_node) = block_node {
@@ -1673,7 +1678,7 @@ pub fn super_node(f: &mut Formatter<'_>, node: &SuperNode<'_>) {
 
 /// `yield a, b` gains parentheses when it breaks, or under the parentheses
 /// policy; `yield(a, b)` keeps them. Neither takes a trailing comma.
-pub fn yield_node(f: &mut Formatter<'_>, node: &YieldNode<'_>) {
+pub fn yield_node(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::YieldNode<'_>) {
     f.b.text("yield");
     let Some(arguments) = node.arguments() else {
         if node.lparen_loc().is_some() {
@@ -1694,7 +1699,7 @@ pub fn yield_node(f: &mut Formatter<'_>, node: &YieldNode<'_>) {
 }
 
 /// `super` and `yield` are exempt from both policy values only by name.
-fn keyword_exempt(f: &Formatter<'_>, keyword: &[u8]) -> Exempt {
+fn keyword_exempt(f: &crate::format::Formatter<'_>, keyword: &[u8]) -> Exempt {
     let allowed = allowed_method(f, keyword);
     Exempt {
         require: allowed,

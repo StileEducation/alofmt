@@ -71,7 +71,7 @@ unless aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.include?(bbbbbbbbbbbbbbbbbbbbbbb)
     raise ArgumentError, 'bad'
 end
 if aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa &&
-          bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+       bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
     foo(a, b)
 end
 unless c

@@ -14,19 +14,16 @@ mod patterns;
 mod strings;
 
 use anyhow::{Context, bail};
-use ruby_prism::{Location, Node, ProgramNode, StatementsNode};
 
-use crate::FormatOptions;
-use crate::comments::{Comment, CommentMap, Key};
-use crate::doc::{self, Builder, COMMENT_PRIORITY, HARD, PrintOptions, RETURN};
+use crate::doc::{self, COMMENT_PRIORITY, HARD, RETURN};
 
 const BOM: &[u8] = b"\xEF\xBB\xBF";
 
 pub fn format(source: &[u8]) -> anyhow::Result<String> {
-    format_with_options(source, &FormatOptions::default())
+    format_with_options(source, &crate::FormatOptions::default())
 }
 
-pub fn format_with_options(source: &[u8], options: &FormatOptions) -> anyhow::Result<String> {
+pub fn format_with_options(source: &[u8], options: &crate::FormatOptions) -> anyhow::Result<String> {
     let document = document(source, options)?;
     let output = doc::print(
         &document.document,
@@ -46,12 +43,12 @@ pub fn format_with_options(source: &[u8], options: &FormatOptions) -> anyhow::Re
 /// Returns whether `source` is already formatted using the default policy,
 /// without allocating the rendered output.
 pub fn is_formatted(source: &[u8]) -> anyhow::Result<bool> {
-    is_formatted_with_options(source, &FormatOptions::default())
+    is_formatted_with_options(source, &crate::FormatOptions::default())
 }
 
 /// Returns whether `source` is already formatted using `options`, without
 /// allocating the rendered output.
-pub fn is_formatted_with_options(source: &[u8], options: &FormatOptions) -> anyhow::Result<bool> {
+pub fn is_formatted_with_options(source: &[u8], options: &crate::FormatOptions) -> anyhow::Result<bool> {
     let document = document(source, options)?;
     Ok(doc::matches_source(
         &document.document,
@@ -66,14 +63,14 @@ struct Document<'a> {
     has_bom: bool,
 }
 
-fn document<'a>(source: &'a [u8], options: &FormatOptions) -> anyhow::Result<Document<'a>> {
+fn document<'a>(source: &'a [u8], options: &crate::FormatOptions) -> anyhow::Result<Document<'a>> {
     options.validate()?;
 
     // An empty source has no node capable of owning the final newline.
     if source.is_empty() {
         return Ok(Document {
             source: "",
-            document: Builder::new().finish(),
+            document: crate::doc::Builder::new().finish(),
             has_bom: false,
         });
     }
@@ -87,8 +84,11 @@ fn document<'a>(source: &'a [u8], options: &FormatOptions) -> anyhow::Result<Doc
     let source_text = std::str::from_utf8(source).context("source is not valid UTF-8")?;
     let result = ruby_prism::parse(source);
     if let Some(error) = result.errors().next() {
-        let line = line_of(source, error.location().start_offset());
-        bail!("parse error at line {line}: {}", error.message());
+        let line = line_of(source, error.location().start() as usize);
+        bail!(
+            "parse error at line {line}: {}",
+            String::from_utf8_lossy(error.message())
+        );
     }
     let document = {
         let root = result.node();
@@ -104,7 +104,7 @@ fn document<'a>(source: &'a [u8], options: &FormatOptions) -> anyhow::Result<Doc
             source,
             options,
             line_starts,
-            b: Builder::with_capacity(document_capacity),
+            b: crate::doc::Builder::with_capacity(document_capacity),
             comments,
             unsupported: Vec::new(),
             last_end: None,
@@ -133,8 +133,8 @@ fn document<'a>(source: &'a [u8], options: &FormatOptions) -> anyhow::Result<Doc
     })
 }
 
-fn print_options(options: &FormatOptions, output_capacity: usize) -> PrintOptions {
-    PrintOptions {
+fn print_options(options: &crate::FormatOptions, output_capacity: usize) -> crate::doc::PrintOptions {
+    crate::doc::PrintOptions {
         line_width: options.line_width,
         indent_width: options.indent_width,
         fit_indent_width: options.fit_indent_width,
@@ -144,10 +144,10 @@ fn print_options(options: &FormatOptions, output_capacity: usize) -> PrintOption
 
 pub struct Formatter<'a> {
     pub source: &'a [u8],
-    pub options: &'a FormatOptions,
+    pub options: &'a crate::FormatOptions,
     line_starts: Vec<usize>,
-    pub b: Builder,
-    comments: CommentMap,
+    pub b: crate::doc::Builder,
+    comments: crate::comments::CommentMap,
     unsupported: Vec<String>,
     /// End of the last top-level entry, for the blank line before `__END__`.
     last_end: Option<usize>,
@@ -165,18 +165,18 @@ pub struct Formatter<'a> {
 impl<'a> Formatter<'a> {
     /// Formats a node together with its attached comments. A configured
     /// ignore directive on the final leading comment copies the node verbatim.
-    pub fn node(&mut self, node: &Node<'_>) {
+    pub fn node(&mut self, node: &ruby_prism::Node<'_>) {
         self.with_comments(node, |f| f.dispatch(node));
     }
 
     /// Prints `node`'s comments around `layout`, for families that lay a
     /// child out by hand instead of calling [`Formatter::node`]. The layout
     /// is skipped when a configured ignore directive copies the node verbatim.
-    pub fn with_comments(&mut self, node: &Node<'_>, layout: impl FnOnce(&mut Self)) {
+    pub fn with_comments(&mut self, node: &ruby_prism::Node<'_>, layout: impl FnOnce(&mut Self)) {
         // A child printed before its parent opens a group takes the header
         // break with it; the parent then keeps the comment on its line only.
         self.header_break = false;
-        let key = Key::of(node);
+        let key = crate::comments::Key::of(node);
         let Some((leading_len, header_len, trailing_len)) = self.comments.get_key(&key).map(|attached| {
             (
                 attached.leading().len(),
@@ -208,7 +208,7 @@ impl<'a> Formatter<'a> {
         self.trailing_attached_count(&key, AttachedSlot::Trailing, trailing_len);
     }
 
-    pub(super) fn attached_len(&self, node: &Node<'_>, slot: AttachedSlot) -> usize {
+    pub(super) fn attached_len(&self, node: &ruby_prism::Node<'_>, slot: AttachedSlot) -> usize {
         self.comments.get(node).map_or(0, |attached| match slot {
             AttachedSlot::Leading => attached.leading().len(),
             AttachedSlot::Header => attached.header().len(),
@@ -216,11 +216,21 @@ impl<'a> Formatter<'a> {
         })
     }
 
-    pub(super) fn attached_comment(&self, node: &Node<'_>, slot: AttachedSlot, index: usize) -> Comment {
-        self.attached_comment_key(&Key::of(node), slot, index)
+    pub(super) fn attached_comment(
+        &self,
+        node: &ruby_prism::Node<'_>,
+        slot: AttachedSlot,
+        index: usize,
+    ) -> crate::comments::Comment {
+        self.attached_comment_key(&crate::comments::Key::of(node), slot, index)
     }
 
-    fn attached_comment_key(&self, key: &Key, slot: AttachedSlot, index: usize) -> Comment {
+    fn attached_comment_key(
+        &self,
+        key: &crate::comments::Key,
+        slot: AttachedSlot,
+        index: usize,
+    ) -> crate::comments::Comment {
         let attached = self.comments.get_key(key).expect("attached comment exists");
         match slot {
             AttachedSlot::Leading => attached.leading()[index],
@@ -229,8 +239,8 @@ impl<'a> Formatter<'a> {
         }
     }
 
-    pub(super) fn trailing_attached(&mut self, node: &Node<'_>, slot: AttachedSlot) {
-        let key = Key::of(node);
+    pub(super) fn trailing_attached(&mut self, node: &ruby_prism::Node<'_>, slot: AttachedSlot) {
+        let key = crate::comments::Key::of(node);
         let len = self.comments.get_key(&key).map_or(0, |attached| match slot {
             AttachedSlot::Leading => attached.leading().len(),
             AttachedSlot::Header => attached.header().len(),
@@ -239,7 +249,7 @@ impl<'a> Formatter<'a> {
         self.trailing_attached_count(&key, slot, len);
     }
 
-    fn trailing_attached_count(&mut self, key: &Key, slot: AttachedSlot, len: usize) {
+    fn trailing_attached_count(&mut self, key: &crate::comments::Key, slot: AttachedSlot, len: usize) {
         for index in 0..len {
             let comment = self.attached_comment_key(key, slot, index);
             self.trailing_comments(std::slice::from_ref(&comment));
@@ -248,7 +258,7 @@ impl<'a> Formatter<'a> {
 
     /// Queues comments for the end of the current line; an own-line comment
     /// goes on a line of its own after it, at the current indentation.
-    fn trailing_comments(&mut self, comments: &[Comment]) {
+    fn trailing_comments(&mut self, comments: &[crate::comments::Comment]) {
         for comment in comments {
             self.line_suffix(COMMENT_PRIORITY, |f| {
                 if comment.own_line {
@@ -264,7 +274,7 @@ impl<'a> Formatter<'a> {
 
     /// Prints a comment at the current position. Embdocs start at column
     /// zero, whatever the indentation.
-    pub fn comment(&mut self, comment: &Comment) {
+    pub fn comment(&mut self, comment: &crate::comments::Comment) {
         if comment.embdoc {
             self.b.trim();
             self.source_lines(comment.start, comment.end, |f| f.b.line(RETURN));
@@ -286,7 +296,7 @@ impl<'a> Formatter<'a> {
         self.b.source(cursor, end);
     }
 
-    pub fn is_ignore(&self, comment: &Comment) -> bool {
+    pub fn is_ignore(&self, comment: &crate::comments::Comment) -> bool {
         if comment.embdoc {
             return false;
         }
@@ -298,24 +308,24 @@ impl<'a> Formatter<'a> {
     }
 
     /// Copies a node's source text unchanged.
-    pub fn verbatim(&mut self, loc: &Location<'_>) {
-        self.source_lines(loc.start_offset(), loc.end_offset(), |f| f.b.line(RETURN));
+    pub fn verbatim(&mut self, loc: &ruby_prism::Location<'_>) {
+        self.source_lines(loc.start() as usize, loc.end() as usize, |f| f.b.line(RETURN));
     }
 
-    pub fn unsupported(&mut self, kind: &str, loc: &Location<'_>) {
+    pub fn unsupported(&mut self, kind: &str, loc: &ruby_prism::Location<'_>) {
         self.unsupported.push(kind.to_string());
-        self.b.source(loc.start_offset(), loc.end_offset());
+        self.b.source(loc.start() as usize, loc.end() as usize);
     }
 
     /// Source text under a location. The entire input is validated before
     /// formatting, so every Prism location is valid UTF-8.
-    pub fn slice(&self, loc: &Location<'_>) -> &'a str {
-        std::str::from_utf8(&self.source[loc.start_offset()..loc.end_offset()])
+    pub fn slice(&self, loc: &ruby_prism::Location<'_>) -> &'a str {
+        std::str::from_utf8(&self.source[loc.start() as usize..loc.end() as usize])
             .expect("the source was validated as UTF-8")
     }
 
-    pub fn text_of(&mut self, loc: &Location<'_>) {
-        self.b.source(loc.start_offset(), loc.end_offset());
+    pub fn text_of(&mut self, loc: &ruby_prism::Location<'_>) {
+        self.b.source(loc.start() as usize, loc.end() as usize);
     }
 
     /// One-based line number of a byte offset.
@@ -323,30 +333,30 @@ impl<'a> Formatter<'a> {
         self.line_starts.partition_point(|&start| start <= offset)
     }
 
-    pub fn contains_heredoc(&self, node: &Node<'_>) -> bool {
+    pub fn contains_heredoc(&self, node: &ruby_prism::Node<'_>) -> bool {
         let loc = node.location();
         let openings = self.comments.heredoc_openings();
-        let first = openings.partition_point(|&start| start < loc.start_offset());
-        openings.get(first).is_some_and(|&start| start < loc.end_offset())
+        let first = openings.partition_point(|&start| start < loc.start() as usize);
+        openings.get(first).is_some_and(|&start| start < loc.end() as usize)
     }
 
     /// Whether `node` has comments on its header line (`x = # c`): a layout
     /// that would otherwise keep the first child on that line must move it
     /// down, since the comment ends the line.
-    pub fn has_header_comments(&self, node: &Node<'_>) -> bool {
+    pub fn has_header_comments(&self, node: &ruby_prism::Node<'_>) -> bool {
         self.comments
             .get(node)
             .is_some_and(|attached| !attached.header().is_empty())
     }
 
     /// Whether `node` has trailing comments, which end the line it closes on.
-    pub fn has_trailing_comments(&self, node: &Node<'_>) -> bool {
+    pub fn has_trailing_comments(&self, node: &ruby_prism::Node<'_>) -> bool {
         self.comments
             .get(node)
             .is_some_and(|attached| !attached.trailing().is_empty())
     }
 
-    pub fn comma_separated<'pr>(&mut self, nodes: impl Iterator<Item = Node<'pr>>) {
+    pub fn comma_separated<'pr>(&mut self, nodes: impl Iterator<Item = ruby_prism::Node<'pr>>) {
         for (index, node) in nodes.enumerate() {
             if index > 0 {
                 self.b.text(",");
@@ -357,22 +367,22 @@ impl<'a> Formatter<'a> {
     }
 
     /// The top-level statements, without the newline that ends the file.
-    fn program(&mut self, node: &ProgramNode<'_>) {
+    fn program(&mut self, node: &ruby_prism::ProgramNode<'_>) {
         let statements = node.statements();
         self.last_end = self.statements(&statements);
     }
 
     /// `__END__` and everything after it, byte for byte; the source's own
     /// final newline (or lack of one) is kept.
-    fn data(&mut self, loc: &Location<'_>) {
+    fn data(&mut self, loc: &ruby_prism::Location<'_>) {
         if let Some(end) = self.last_end {
             self.b.line(HARD);
-            if self.line_of(loc.start_offset()) - self.line_of(end) > 1 {
+            if self.line_of(loc.start() as usize) - self.line_of(end) > 1 {
                 self.b.line(HARD);
             }
         }
-        let start = loc.start_offset();
-        let end = loc.end_offset();
+        let start = loc.start() as usize;
+        let end = loc.end() as usize;
         const DATA_MARKER: &[u8] = b"__END__";
         assert!(
             self.source[start..end].starts_with(DATA_MARKER),
@@ -391,14 +401,14 @@ impl<'a> Formatter<'a> {
     /// interleaved as entries of their own, except configured ignore
     /// directives, which join the entry after them and copy it from source.
     /// Returns where the last entry ends.
-    pub fn statements(&mut self, node: &StatementsNode<'_>) -> Option<usize> {
+    pub fn statements(&mut self, node: &ruby_prism::StatementsNode<'_>) -> Option<usize> {
         let nodes: Vec<_> = node.body().iter().collect();
         let entries = self.prepare_entries(&nodes, self.comments.body(&node.as_node()));
         self.print_entries(nodes, entries)
     }
 
     /// Indented statements on their own lines, or nothing for an empty body.
-    pub fn body(&mut self, statements: Option<StatementsNode<'_>>) {
+    pub fn body(&mut self, statements: Option<ruby_prism::StatementsNode<'_>>) {
         if let Some(statements) = statements {
             self.indent(|f| {
                 f.b.line(HARD);
@@ -410,7 +420,7 @@ impl<'a> Formatter<'a> {
     /// Like [`Formatter::body`], but an empty body still prints the own-line
     /// comments dangling on `parent` (those before `end`, `else`, `rescue`,
     /// ...): `def foo\n  # todo\nend`.
-    pub fn body_of(&mut self, statements: Option<StatementsNode<'_>>, parent: &Node<'_>) {
+    pub fn body_of(&mut self, statements: Option<ruby_prism::StatementsNode<'_>>, parent: &ruby_prism::Node<'_>) {
         match statements {
             Some(statements) => self.body(Some(statements)),
             None => {
@@ -430,31 +440,31 @@ impl<'a> Formatter<'a> {
     /// with several bodies (`if`/`else`, `case`/`when`) print each clause's
     /// comments from the clause node; this is for the parent's own span.
     /// Own-line comments interleaved in a statement list.
-    pub fn dangling_body(&self, statements: &StatementsNode<'_>) -> Vec<Comment> {
+    pub fn dangling_body(&self, statements: &ruby_prism::StatementsNode<'_>) -> Vec<crate::comments::Comment> {
         self.comments.body(&statements.as_node()).to_vec()
     }
 
-    pub fn dangling(&self, node: &Node<'_>) -> Vec<Comment> {
+    pub fn dangling(&self, node: &ruby_prism::Node<'_>) -> Vec<crate::comments::Comment> {
         self.comments.dangling(node).to_vec()
     }
 
-    pub(super) fn dangling_len(&self, node: &Node<'_>) -> usize {
+    pub(super) fn dangling_len(&self, node: &ruby_prism::Node<'_>) -> usize {
         self.comments.dangling(node).len()
     }
 
-    pub(super) fn dangling_comment(&self, node: &Node<'_>, index: usize) -> Comment {
+    pub(super) fn dangling_comment(&self, node: &ruby_prism::Node<'_>, index: usize) -> crate::comments::Comment {
         self.comments.dangling(node)[index]
     }
 
-    pub fn has_dangling_body(&self, statements: &StatementsNode<'_>) -> bool {
+    pub fn has_dangling_body(&self, statements: &ruby_prism::StatementsNode<'_>) -> bool {
         !self.comments.body(&statements.as_node()).is_empty()
     }
 
-    pub fn has_dangling(&self, node: &Node<'_>) -> bool {
+    pub fn has_dangling(&self, node: &ruby_prism::Node<'_>) -> bool {
         !self.comments.dangling(node).is_empty()
     }
 
-    fn prepare_entries(&self, nodes: &[Node<'_>], comments: &[Comment]) -> Vec<Entry> {
+    fn prepare_entries(&self, nodes: &[ruby_prism::Node<'_>], comments: &[crate::comments::Comment]) -> Vec<Entry> {
         let mut entries: Vec<Entry> = (0..nodes.len())
             .map(|index| Entry::Node {
                 index,
@@ -465,7 +475,7 @@ impl<'a> Formatter<'a> {
         entries.sort_by_key(|e| e.start(nodes));
 
         let mut folded: Vec<Entry> = Vec::with_capacity(entries.len());
-        let mut pending: Vec<Comment> = Vec::new();
+        let mut pending: Vec<crate::comments::Comment> = Vec::new();
         for entry in entries {
             match entry {
                 Entry::Comment(c) if self.is_ignore(&c) => pending.push(c),
@@ -484,7 +494,7 @@ impl<'a> Formatter<'a> {
     }
 
     /// Prints nodes and own-line comments in source order.
-    fn print_entries(&mut self, nodes: Vec<Node<'_>>, entries: Vec<Entry>) -> Option<usize> {
+    fn print_entries(&mut self, nodes: Vec<ruby_prism::Node<'_>>, entries: Vec<Entry>) -> Option<usize> {
         let mut previous_end: Option<usize> = None;
         for entry in &entries {
             if let Some(end) = previous_end {
@@ -540,10 +550,24 @@ impl<'a> Formatter<'a> {
         self.b.close_indent();
     }
 
-    pub fn align(&mut self, units: usize, f: impl FnOnce(&mut Self)) {
+    /// Continuation lines inside `f` start `columns` columns past the
+    /// enclosing indentation, in output as well as while measuring.
+    pub fn align(&mut self, columns: usize, f: impl FnOnce(&mut Self)) {
         self.b.push_target();
         f(self);
-        self.b.close_align(units);
+        self.b.close_align(columns);
+    }
+
+    /// Prints `head`, then `tail` with its continuation lines under the
+    /// column where `tail` starts, unless that is more than `limit` columns
+    /// past where `head` started.
+    pub fn hang(&mut self, limit: usize, head: impl FnOnce(&mut Self), tail: impl FnOnce(&mut Self)) {
+        self.b.push_target();
+        head(self);
+        let head = self.b.pop_target();
+        self.b.push_target();
+        tail(self);
+        self.b.close_hang(head, limit);
     }
 
     pub fn if_break(&mut self, broken: impl FnOnce(&mut Self), flat: impl FnOnce(&mut Self)) {
@@ -573,8 +597,11 @@ impl<'a> Formatter<'a> {
 }
 
 enum Entry {
-    Node { index: usize, ignores: Vec<Comment> },
-    Comment(Comment),
+    Node {
+        index: usize,
+        ignores: Vec<crate::comments::Comment>,
+    },
+    Comment(crate::comments::Comment),
 }
 
 #[derive(Clone, Copy)]
@@ -585,16 +612,16 @@ pub(super) enum AttachedSlot {
 }
 
 impl Entry {
-    fn start(&self, nodes: &[Node<'_>]) -> usize {
+    fn start(&self, nodes: &[ruby_prism::Node<'_>]) -> usize {
         match self {
-            Entry::Node { index, .. } => nodes[*index].location().start_offset(),
+            Entry::Node { index, .. } => nodes[*index].location().start() as usize,
             Entry::Comment(c) => c.start,
         }
     }
 
-    fn end(&self, nodes: &[Node<'_>]) -> usize {
+    fn end(&self, nodes: &[ruby_prism::Node<'_>]) -> usize {
         match self {
-            Entry::Node { index, .. } => nodes[*index].location().end_offset(),
+            Entry::Node { index, .. } => nodes[*index].location().end() as usize,
             Entry::Comment(c) => c.end,
         }
     }
@@ -613,11 +640,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn character_literals_print_under_every_quote_style() {
+    fn test_character_literals_print_under_every_quote_style() {
         let with = |style: crate::QuoteStyle| {
-            let options = FormatOptions {
+            let options = crate::FormatOptions {
                 quote_style: style,
-                ..FormatOptions::default()
+                ..crate::FormatOptions::default()
             };
             format_with_options(b"x = ?c\ny = ?\\n\nz = ?\"\n", &options).expect("valid Ruby")
         };
@@ -628,20 +655,20 @@ mod tests {
     }
 
     #[test]
-    fn rejects_non_utf8_input() {
+    fn test_rejects_non_utf8_input() {
         let error = format(b"x = \xff\n").expect_err("invalid UTF-8 should fail");
 
         assert_eq!(error.to_string(), "source is not valid UTF-8");
     }
 
     #[test]
-    fn preserves_a_byte_order_mark() {
+    fn test_preserves_a_byte_order_mark() {
         assert_eq!(format(b"\xef\xbb\xbfx=1\n").expect("valid Ruby"), "\u{feff}x = 1\n");
         assert_eq!(format(BOM).expect("bare BOM"), "\u{feff}\n");
     }
 
     #[test]
-    fn checks_formatting_without_rendering_an_output_string() {
+    fn test_checks_formatting_without_rendering_an_output_string() {
         assert!(is_formatted(b"x = 1\n").expect("valid Ruby"));
         assert!(is_formatted(b"\xef\xbb\xbfx = 1\n").expect("valid Ruby with BOM"));
         assert!(!is_formatted(b"x=1\n").expect("valid Ruby"));
@@ -649,12 +676,12 @@ mod tests {
     }
 
     #[test]
-    fn supports_custom_width_and_indentation() {
-        let options = FormatOptions {
+    fn test_supports_custom_width_and_indentation() {
+        let options = crate::FormatOptions {
             line_width: 8,
             indent_width: 2,
             fit_indent_width: 2,
-            ..FormatOptions::default()
+            ..crate::FormatOptions::default()
         };
 
         assert_eq!(
@@ -664,13 +691,13 @@ mod tests {
     }
 
     #[test]
-    fn consistent_delimited_arguments_break_at_the_line_indent() {
-        let options = FormatOptions {
+    fn test_consistent_delimited_arguments_break_at_the_line_indent() {
+        let options = crate::FormatOptions {
             line_width: 30,
             indent_width: 4,
             fit_indent_width: 4,
             delimited_argument_alignment: crate::DelimitedArgumentAlignment::Consistent,
-            ..FormatOptions::default()
+            ..crate::FormatOptions::default()
         };
 
         assert_eq!(
@@ -686,13 +713,98 @@ mod tests {
     }
 
     #[test]
-    fn same_line_assignments_keep_a_breakable_value_on_the_assignment_line() {
-        let options = FormatOptions {
+    fn test_command_continuations_align_under_the_first_argument_with_a_scaled_indent() {
+        let options = crate::FormatOptions {
+            indent_width: 4,
+            fit_indent_width: 2,
+            ..crate::FormatOptions::default()
+        };
+
+        // Only the method's indentation scales; the prefix is a column count.
+        assert_eq!(
+            format_with_options(
+                b"class Auth\n    def list(groups, recurse)\n        auth.batch_list_group_principals groups, recurse, rpc_options: DEFAULT_RPC_OPTIONS\n    end\nend\n",
+                &options
+            )
+            .expect("valid Ruby"),
+            "class Auth\n    def list(groups, recurse)\n        auth.batch_list_group_principals groups,\n                                         recurse,\n                                         rpc_options: DEFAULT_RPC_OPTIONS\n    end\nend\n"
+        );
+        assert_eq!(
+            format_with_options(
+                b"some_long_method_name aaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbb, ccccccccccccccccccccccc\n",
+                &options
+            )
+            .expect("valid Ruby"),
+            "some_long_method_name aaaaaaaaaaaaaaaaaaaa,\n                      bbbbbbbbbbbbbbbbbbbbbbbbbb,\n                      ccccccccccccccccccccccc\n"
+        );
+    }
+
+    #[test]
+    fn test_keyword_continuations_align_by_columns_with_a_scaled_indent() {
+        let options = crate::FormatOptions {
+            line_width: 40,
+            indent_width: 4,
+            fit_indent_width: 2,
+            ..crate::FormatOptions::default()
+        };
+
+        assert_eq!(
+            format_with_options(
+                b"def check\n    if first_condition? && second_condition?\n        x\n        y\n    end\n    case value\n    when FirstConstant, SecondConstant, Third\n        y\n    end\n    begin\n        z\n    rescue FirstError, SecondError, ThirdError\n        w\n    end\n    case value\n    in { first_key: Integer, second_key: String }\n        v\n    end\nend\n",
+                &options
+            )
+            .expect("valid Ruby"),
+            "def check
+    if first_condition? &&
+           second_condition?
+        x
+        y
+    end
+    case value
+    when FirstConstant, SecondConstant,
+         Third
+        y
+    end
+    begin
+        z
+    rescue FirstError,
+           SecondError,
+           ThirdError
+        w
+    end
+    case value
+    in {
+           first_key: Integer,
+           second_key: String
+       }
+        v
+    end
+end
+"
+        );
+    }
+
+    #[test]
+    fn test_elsif_predicates_continue_under_themselves_like_if() {
+        let options = crate::FormatOptions {
+            line_width: 12,
+            ..crate::FormatOptions::default()
+        };
+
+        assert_eq!(
+            format_with_options(b"if aaaa && bbbb\n  x\nelsif cccc && dddd\n  y\nend\n", &options).expect("valid Ruby"),
+            "if aaaa &&\n     bbbb\n  x\nelsif cccc &&\n        dddd\n  y\nend\n"
+        );
+    }
+
+    #[test]
+    fn test_same_line_assignments_keep_a_breakable_value_on_the_assignment_line() {
+        let options = crate::FormatOptions {
             line_width: 30,
             indent_width: 4,
             fit_indent_width: 4,
             multiline_assignment_layout: crate::MultilineAssignmentLayout::SameLine,
-            ..FormatOptions::default()
+            ..crate::FormatOptions::default()
         };
 
         assert_eq!(
@@ -716,10 +828,10 @@ mod tests {
     }
 
     #[test]
-    fn supports_custom_ignore_directives() {
-        let options = FormatOptions {
+    fn test_supports_custom_ignore_directives() {
+        let options = crate::FormatOptions {
             ignore_directives: vec!["keep".to_owned()],
-            ..FormatOptions::default()
+            ..crate::FormatOptions::default()
         };
 
         assert_eq!(
@@ -729,14 +841,14 @@ mod tests {
     }
 
     #[test]
-    fn supports_quote_policies() {
-        let preserve = FormatOptions {
+    fn test_supports_quote_policies() {
+        let preserve = crate::FormatOptions {
             quote_style: crate::QuoteStyle::Preserve,
-            ..FormatOptions::default()
+            ..crate::FormatOptions::default()
         };
-        let double = FormatOptions {
+        let double = crate::FormatOptions {
             quote_style: crate::QuoteStyle::Double,
-            ..FormatOptions::default()
+            ..crate::FormatOptions::default()
         };
 
         assert_eq!(
@@ -754,16 +866,16 @@ mod tests {
     }
 
     #[test]
-    fn block_delimiters_choose_between_braces_and_do_end_where_both_parse() {
+    fn test_block_delimiters_choose_between_braces_and_do_end_where_both_parse() {
         use crate::options::BlockDelimiters;
         let fits = b"a.map { |v| v }\nb.map do |v|\n  v\nend\n";
         let breaks = b"a.map do |v|\n  first_long_call(v)\n  second_long_call(v)\nend\n";
         // A block on a paren-less command keeps do/end: braces would bind to the argument.
         let command = b"expect x do |v|\n  v\nend\n";
         let with = |delimiters: BlockDelimiters, source: &[u8]| {
-            let options = FormatOptions {
+            let options = crate::FormatOptions {
                 block_delimiters: delimiters,
-                ..FormatOptions::default()
+                ..crate::FormatOptions::default()
             };
             format_with_options(source, &options).expect("valid Ruby")
         };
@@ -808,7 +920,7 @@ mod tests {
     /// Formatting once must reach the fixpoint: the layout rules that treat a
     /// bracketed array specially see the array as it prints, not as written.
     #[test]
-    fn percent_array_modes_reach_the_fixpoint_in_one_pass() {
+    fn test_percent_array_modes_reach_the_fixpoint_in_one_pass() {
         let sources: [&[u8]; 4] = [
             b"x = %w[a b].to_h do |v|\n  v\nend\n",
             b"y = %w[a b].zip([long_name_one, long_name_two, long_name_three, long_name_four])\n",
@@ -820,10 +932,10 @@ mod tests {
             crate::options::PercentArrays::Prefer,
             crate::options::PercentArrays::Preserve,
         ] {
-            let options = FormatOptions {
+            let options = crate::FormatOptions {
                 percent_arrays: mode,
                 line_width: 40,
-                ..FormatOptions::default()
+                ..crate::FormatOptions::default()
             };
             for source in sources {
                 let once = format_with_options(source, &options).expect("valid Ruby");
@@ -836,9 +948,9 @@ mod tests {
                 );
             }
         }
-        let avoid = FormatOptions {
+        let avoid = crate::FormatOptions {
             percent_arrays: crate::options::PercentArrays::Avoid,
-            ..FormatOptions::default()
+            ..crate::FormatOptions::default()
         };
         assert_eq!(
             format_with_options(sources[0], &avoid).expect("valid Ruby"),
@@ -847,7 +959,7 @@ mod tests {
     }
 
     #[test]
-    fn comments_between_a_pairs_key_and_value_move_the_value_down() {
+    fn test_comments_between_a_pairs_key_and_value_move_the_value_down() {
         let source = b"foo(\n  bounds: # why\n  # more\n  Bar.new(a: 1),\n  other: # only here\n  { a: 1 },\n  plain: Baz.new,\n)\n";
         assert_eq!(
             format(source).expect("valid Ruby"),
@@ -856,10 +968,10 @@ mod tests {
     }
 
     #[test]
-    fn avoiding_percent_arrays_spells_them_out_where_the_words_allow() {
-        let avoid = FormatOptions {
+    fn test_avoiding_percent_arrays_spells_them_out_where_the_words_allow() {
+        let avoid = crate::FormatOptions {
             percent_arrays: crate::options::PercentArrays::Avoid,
-            ..FormatOptions::default()
+            ..crate::FormatOptions::default()
         };
         let source = b"w = %w[c d]\ns = %i[a b?]\nq = %i[foo-bar]\na = %w[it's]\ne = %w[]\n";
         assert_eq!(
@@ -872,7 +984,7 @@ mod tests {
             format_with_options(kept, &avoid).expect("valid Ruby"),
             "i = %W[#{x} y]\nb = %w[a\\ b]\n"
         );
-        let double = FormatOptions {
+        let double = crate::FormatOptions {
             quote_style: crate::options::QuoteStyle::Double,
             ..avoid
         };
@@ -883,19 +995,19 @@ mod tests {
     }
 
     #[test]
-    fn percent_arrays_collapse_only_when_preferred_and_never_expand() {
+    fn test_percent_arrays_collapse_only_when_preferred_and_never_expand() {
         let source = b"w = ['a', 'b']\ns = [:a, :b]\nk = %w[c d]\n";
-        let preserve = FormatOptions {
+        let preserve = crate::FormatOptions {
             percent_arrays: crate::options::PercentArrays::Preserve,
-            ..FormatOptions::default()
+            ..crate::FormatOptions::default()
         };
         assert_eq!(
             format_with_options(source, &preserve).expect("valid Ruby"),
             "w = ['a', 'b']\ns = [:a, :b]\nk = %w[c d]\n"
         );
-        let prefer = FormatOptions {
+        let prefer = crate::FormatOptions {
             percent_arrays: crate::options::PercentArrays::Prefer,
-            ..FormatOptions::default()
+            ..crate::FormatOptions::default()
         };
         assert_eq!(
             format_with_options(source, &prefer).expect("valid Ruby"),
@@ -904,13 +1016,13 @@ mod tests {
     }
 
     #[test]
-    fn supports_collection_and_literal_policies() {
-        let options = FormatOptions {
+    fn test_supports_collection_and_literal_policies() {
+        let options = crate::FormatOptions {
             line_width: 8,
             trailing_commas: false,
             percent_arrays: crate::options::PercentArrays::Preserve,
             normalize_number_separators: false,
-            ..FormatOptions::default()
+            ..crate::FormatOptions::default()
         };
 
         assert_eq!(
@@ -920,10 +1032,10 @@ mod tests {
     }
 
     #[test]
-    fn supports_implicit_rescue_policy() {
-        let options = FormatOptions {
+    fn test_supports_implicit_rescue_policy() {
+        let options = crate::FormatOptions {
             explicit_standard_error: false,
-            ..FormatOptions::default()
+            ..crate::FormatOptions::default()
         };
 
         assert_eq!(

@@ -1,16 +1,11 @@
-use std::ffi::OsString;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self};
 use std::io::Write;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
-use anyhow::{Context, Result, bail, ensure};
-use ignore::types::{Types, TypesBuilder};
-use ignore::{WalkBuilder, WalkState};
+use anyhow::{Context, bail, ensure};
 
-static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+static TEMP_SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-pub fn discover(inputs: &[PathBuf], threads: usize) -> Result<Vec<PathBuf>> {
+pub fn discover(inputs: &[std::path::PathBuf], threads: usize) -> anyhow::Result<Vec<std::path::PathBuf>> {
     ensure!(threads > 0, "discovery thread count must be greater than zero");
     let types = ruby_types()?;
     let mut files = Vec::new();
@@ -35,16 +30,21 @@ pub fn discover(inputs: &[PathBuf], threads: usize) -> Result<Vec<PathBuf>> {
     Ok(files)
 }
 
-fn ruby_types() -> Result<Types> {
-    let mut builder = TypesBuilder::new();
+fn ruby_types() -> anyhow::Result<ignore::types::Types> {
+    let mut builder = ignore::types::TypesBuilder::new();
     builder.add("ruby", "*.rb")?;
     builder.add("ruby", "*.rbi")?;
     builder.select("ruby");
     builder.build().context("build Ruby file matcher")
 }
 
-fn discover_directory(root: &Path, types: Types, threads: usize, files: &mut Vec<PathBuf>) -> Result<()> {
-    let mut builder = WalkBuilder::new(root);
+fn discover_directory(
+    root: &std::path::Path,
+    types: ignore::types::Types,
+    threads: usize,
+    files: &mut Vec<std::path::PathBuf>,
+) -> anyhow::Result<()> {
+    let mut builder = ignore::WalkBuilder::new(root);
     builder
         .types(types)
         .hidden(false)
@@ -52,7 +52,7 @@ fn discover_directory(root: &Path, types: Types, threads: usize, files: &mut Vec
         .standard_filters(true);
     if threads > 1 {
         builder.threads(threads);
-        let (sender, receiver) = std::sync::mpsc::channel::<Result<PathBuf>>();
+        let (sender, receiver) = std::sync::mpsc::channel::<anyhow::Result<std::path::PathBuf>>();
         builder.build_parallel().run(|| {
             let sender = sender.clone();
             Box::new(move |entry| {
@@ -62,7 +62,7 @@ fn discover_directory(root: &Path, types: Types, threads: usize, files: &mut Vec
                         sender
                             .send(Err(error))
                             .expect("discovery receiver lives through the walk");
-                        return WalkState::Quit;
+                        return ignore::WalkState::Quit;
                     }
                 };
                 if entry.file_type().is_some_and(|file_type| file_type.is_file()) {
@@ -70,7 +70,7 @@ fn discover_directory(root: &Path, types: Types, threads: usize, files: &mut Vec
                         .send(Ok(entry.into_path()))
                         .expect("discovery receiver lives through the walk");
                 }
-                WalkState::Continue
+                ignore::WalkState::Continue
             })
         });
         drop(sender);
@@ -88,7 +88,7 @@ fn discover_directory(root: &Path, types: Types, threads: usize, files: &mut Vec
     Ok(())
 }
 
-pub fn replace(path: &Path, before: &[u8], after: &[u8]) -> Result<()> {
+pub fn replace(path: &std::path::Path, before: &[u8], after: &[u8]) -> anyhow::Result<()> {
     let metadata = fs::symlink_metadata(path).with_context(|| format!("inspect {} before writing", path.display()))?;
     ensure!(
         !metadata.file_type().is_symlink(),
@@ -100,9 +100,9 @@ pub fn replace(path: &Path, before: &[u8], after: &[u8]) -> Result<()> {
     let parent = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
+        .unwrap_or(std::path::Path::new("."));
     let (temporary_path, mut temporary) = create_temporary(parent, path.file_name())?;
-    let write_result = (|| -> Result<()> {
+    let write_result = (|| -> anyhow::Result<()> {
         temporary
             .set_permissions(metadata.permissions())
             .with_context(|| format!("copy permissions to {}", temporary_path.display()))?;
@@ -138,15 +138,18 @@ pub fn replace(path: &Path, before: &[u8], after: &[u8]) -> Result<()> {
     Ok(())
 }
 
-fn create_temporary(parent: &Path, file_name: Option<&std::ffi::OsStr>) -> Result<(PathBuf, File)> {
+fn create_temporary(
+    parent: &std::path::Path,
+    file_name: Option<&std::ffi::OsStr>,
+) -> anyhow::Result<(std::path::PathBuf, std::fs::File)> {
     let file_name = file_name.unwrap_or_default();
     for _ in 0..100 {
-        let sequence = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-        let mut temporary_name = OsString::from(".");
+        let sequence = TEMP_SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let mut temporary_name = std::ffi::OsString::from(".");
         temporary_name.push(file_name);
         temporary_name.push(format!(".alofmt.{}.{sequence}.tmp", std::process::id()));
         let path = parent.join(temporary_name);
-        match OpenOptions::new().write(true).create_new(true).open(&path) {
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
             Ok(file) => return Ok((path, file)),
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
             Err(error) => {
@@ -162,7 +165,7 @@ mod tests {
     use super::*;
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    fn temporary_directory(test: &str) -> PathBuf {
+    fn temporary_directory(test: &str) -> std::path::PathBuf {
         let nonce = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .expect("clock after epoch")
@@ -173,7 +176,7 @@ mod tests {
     }
 
     #[test]
-    fn discovers_ruby_files_in_deterministic_order() {
+    fn test_discovers_ruby_files_in_deterministic_order() {
         let root = temporary_directory("discover");
         fs::create_dir(root.join("nested")).expect("create nested directory");
         fs::write(root.join("z.rb"), b"").expect("write Ruby file");
@@ -187,7 +190,7 @@ mod tests {
     }
 
     #[test]
-    fn replaces_a_file_without_leaving_a_temporary_file() {
+    fn test_replaces_a_file_without_leaving_a_temporary_file() {
         let root = temporary_directory("replace");
         let path = root.join("example.rb");
         fs::write(&path, b"before").expect("write source");
@@ -200,7 +203,7 @@ mod tests {
     }
 
     #[test]
-    fn refuses_to_overwrite_a_concurrent_change() {
+    fn test_refuses_to_overwrite_a_concurrent_change() {
         let root = temporary_directory("concurrent");
         let path = root.join("example.rb");
         fs::write(&path, b"changed").expect("write source");
@@ -215,7 +218,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn refuses_symbolic_link_inputs() {
+    fn test_refuses_symbolic_link_inputs() {
         use std::os::unix::fs::symlink;
 
         let root = temporary_directory("symlink");

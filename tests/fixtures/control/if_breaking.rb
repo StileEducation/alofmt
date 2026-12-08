@@ -5,11 +5,11 @@ if aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 end
 if aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa &&
-          bbbbbbbbbbbbbbbbbbbbbbbbbbbb
+       bbbbbbbbbbbbbbbbbbbbbbbbbbbb
     c
 end
 if aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa &&
-          bbbbbbbbbbbbbbbbbbbbbbbbbbbb
+       bbbbbbbbbbbbbbbbbbbbbbbbbbbb
     c
 else
     d
@@ -24,9 +24,9 @@ if c
     )
 end
 if foo(
-          aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,
-          bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,
-      )
+       aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,
+       bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,
+   )
     c
 else
     d
@@ -60,19 +60,19 @@ end
 if a
     b
 elsif ccccccccccccccccccccccccccccccccccccccccccccccccccccccccc &&
-            ddddddddddddddddddddddddddddddd
+          ddddddddddddddddddddddddddddddd
     d
 end
 if a
     b
 elsif foo(
-            aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,
-        )
+          aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,
+      )
     c
 end
 unless foo(
-                  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,
-              )
+           aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,
+       )
     c
 end
 unless aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
@@ -81,13 +81,13 @@ else
     c
 end
 if aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-          .bbbbbbbbbbb
-          .ccccccc
-          .dddddd
+       .bbbbbbbbbbb
+       .ccccccc
+       .dddddd
     c
 end
 if aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa &&
-          b
+       b
     c
 else
     d
@@ -99,3 +99,20 @@ end
         ccccccc
     end
 ).foo
+# An `elsif` predicate continues under itself, as `if` and `unless` do.
+if first_condition_that_is_rather_long? &&
+       second_condition_that_is_also_rather_long?
+    a
+elsif third_condition_that_is_rather_long? &&
+          fourth_condition_that_is_also_long?
+    b
+elsif fetch_the_records_for(
+          first_argument_that_is_long,
+          second_argument_that_is_long,
+      )
+    c
+end
+unless first_condition_that_is_rather_long? &&
+           second_condition_that_is_also_long?
+    d
+end

@@ -1,11 +1,10 @@
 use std::fs;
-use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, ensure};
 
 const FILE_NAME: &str = ".alofmt.toml";
 
-pub fn load(explicit: Option<&Path>, disabled: bool) -> Result<alofmt::FormatOptions> {
+pub fn load(explicit: Option<&std::path::Path>, disabled: bool) -> anyhow::Result<alofmt::FormatOptions> {
     ensure!(
         explicit.is_none() || !disabled,
         "--config cannot be combined with --no-config"
@@ -38,7 +37,7 @@ pub fn load(explicit: Option<&Path>, disabled: bool) -> Result<alofmt::FormatOpt
         .with_context(|| format!("load formatter configuration {}", path.display()))
 }
 
-fn discover_from(start: &Path) -> Result<Option<PathBuf>> {
+fn discover_from(start: &std::path::Path) -> anyhow::Result<Option<std::path::PathBuf>> {
     for directory in start.ancestors() {
         let candidate = directory.join(FILE_NAME);
         match fs::metadata(&candidate) {
@@ -60,7 +59,7 @@ mod tests {
     use super::*;
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    fn temporary_directory(test: &str) -> PathBuf {
+    fn temporary_directory(test: &str) -> std::path::PathBuf {
         let nonce = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .expect("clock after epoch")
@@ -71,7 +70,7 @@ mod tests {
     }
 
     #[test]
-    fn discovers_the_nearest_configuration() {
+    fn test_discovers_the_nearest_configuration() {
         let root = temporary_directory("discovery");
         let nested = root.join("one/two");
         fs::create_dir_all(&nested).expect("create nested directory");

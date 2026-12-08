@@ -54,7 +54,7 @@ when 1 # c
 end
 case a
 when 1,
-          2 # c
+     2 # c
     b
 end
 case a
@@ -94,43 +94,43 @@ when 1, *b
 end
 case a
 when Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,
-          Bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, Cccccccc
+     Bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, Cccccccc
     c
 end
 case a
 when Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,
-          Bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, Cccccccc,
-          Ddddddddddddddddddddddddddddddddddddddddddddd,
-          Eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+     Bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, Cccccccc,
+     Ddddddddddddddddddddddddddddddddddddddddddddd,
+     Eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
     c
 end
 case a
 when Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,
-          Bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,
-          Cccccccc,
-          Ddddddddddddddddddddddddddddddddddddddddddddd,
-          Eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee # c
+     Bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,
+     Cccccccc,
+     Ddddddddddddddddddddddddddddddddddddddddddddd,
+     Eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee # c
     c
 end
 case a
 when Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,
-          Bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, Cccccccc, # c
-          Ddddddddddddddddddddddddddddddddddddddddddddd,
-          Eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+     Bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, Cccccccc, # c
+     Ddddddddddddddddddddddddddddddddddddddddddddd,
+     Eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
     c
 end
 case a
 when Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,
-          Bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, foo(
-              Cccccccc,
-              Ddddddddddddddddddddddddddddddddddddddddddddd,
-          ), Eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+     Bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, foo(
+         Cccccccc,
+         Ddddddddddddddddddddddddddddddddddddddddddddd,
+     ), Eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
     c
 end
 case a
 when 1,
-          2,
-          foo(3) # c
+     2,
+     foo(3) # c
     b
 end
 case a
@@ -183,9 +183,9 @@ when 2
 end
 case a
 when foo(
-              aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,
-              bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,
-          )
+         aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,
+         bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,
+     )
     c
 end
 case a
@@ -204,8 +204,8 @@ when 1, 2
 end
 case a
 when 1, 2, foo do
-              a
-              b
-          end
+         a
+         b
+     end
     b
 end

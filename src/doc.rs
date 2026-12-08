@@ -3,6 +3,16 @@
 //! Widths are counted in fit units. A [`Doc::Indent`] may occupy a different
 //! number of columns when measured than the number of spaces it emits; this
 //! is an explicit printer option rather than a property of the document.
+//! A [`Doc::Align`] adds columns, which measure and emit alike, so the printer
+//! keeps indentation levels and alignment columns apart: a broken line starts
+//! at `levels * indent_width + align` spaces and is measured from
+//! `levels * fit_indent_width + align`.
+//!
+//! A [`Doc::Hang`] prints its head and then aligns its tail's broken lines
+//! under the column where the tail actually starts, wherever the head left
+//! the printer: on a later line if the head broke. That column is the line's
+//! own indentation plus the text before it on that line, so it keeps the
+//! same levels/align split.
 
 #[derive(Clone, Debug)]
 pub enum Doc {
@@ -11,9 +21,27 @@ pub enum Doc {
     Group(Group),
     Indent(Fragment),
     Align(u32, Fragment),
+    /// `head`, then `tail`, which is always one [`Doc::HangTail`].
+    Hang {
+        head: Fragment,
+        tail: Fragment,
+    },
+    /// The tail of a [`Doc::Hang`]: its broken lines start where it starts,
+    /// unless that is more than `limit` columns past where the head started,
+    /// in which case they keep the enclosing indentation.
+    HangTail {
+        limit: u32,
+        contents: Fragment,
+    },
     Line(Line),
-    IfBreak { broken: Fragment, flat: Fragment },
-    LineSuffix { priority: u8, contents: Fragment },
+    IfBreak {
+        broken: Fragment,
+        flat: Fragment,
+    },
+    LineSuffix {
+        priority: u8,
+        contents: Fragment,
+    },
     BreakParent,
     Trim,
 }
@@ -246,10 +274,6 @@ impl Builder {
         self.text(s);
     }
 
-    pub fn text_contents(&self, span: Span) -> &str {
-        &self.text[span.range()]
-    }
-
     pub fn source(&mut self, start: usize, end: usize) {
         if start == end {
             return;
@@ -340,12 +364,22 @@ impl Builder {
         self.push_doc(Doc::Indent(contents));
     }
 
-    pub fn close_align(&mut self, units: usize) {
+    pub fn close_align(&mut self, columns: usize) {
         let contents = self.pop_target();
         self.push_doc(Doc::Align(
-            u32::try_from(units).expect("alignment fits in 32 bits"),
+            u32::try_from(columns).expect("alignment fits in 32 bits"),
             contents,
         ));
+    }
+
+    /// Closes the tail of a hang whose head is `head`; see [`Doc::Hang`].
+    pub fn close_hang(&mut self, head: Fragment, limit: usize) {
+        let contents = self.pop_target();
+        let tail = self.detached_fragment(Doc::HangTail {
+            limit: u32::try_from(limit).unwrap_or(u32::MAX),
+            contents,
+        });
+        self.push_doc(Doc::Hang { head, tail });
     }
 
     pub fn close_line_suffix(&mut self, priority: u8) {
@@ -373,8 +407,15 @@ impl Builder {
     /// groups. This is used for a line emitted identically by both branches of
     /// an `IfBreak`.
     pub fn line_fragment(&mut self, line: Line) -> Fragment {
+        self.detached_fragment(Doc::Line(line))
+    }
+
+    /// Adds `doc` to the arena in a fragment of its own, without adding it to
+    /// the working target. Besides [`Builder::push_doc`], this is the only way
+    /// a node enters the arena.
+    fn detached_fragment(&mut self, doc: Doc) -> Fragment {
         let id = u32::try_from(self.docs.len()).expect("a document contains fewer than 2^32 nodes");
-        self.docs.push(Doc::Line(line));
+        self.docs.push(doc);
         let start = self.children.len();
         self.children.push(id);
         Fragment::new(start, self.children.len())
@@ -427,9 +468,14 @@ impl Builder {
                     let contents = group.contents;
                     self.flatten_into(contents);
                 }
-                Doc::Indent(contents) | Doc::Align(_, contents) => {
+                Doc::Indent(contents) | Doc::Align(_, contents) | Doc::HangTail { contents, .. } => {
                     let contents = *contents;
                     self.flatten_into(contents);
+                }
+                Doc::Hang { head, tail } => {
+                    let (head, tail) = (*head, *tail);
+                    self.flatten_into(head);
+                    self.flatten_into(tail);
                 }
                 Doc::IfBreak { flat, .. } => {
                     let flat = *flat;
@@ -512,9 +558,53 @@ enum Mode {
     Flat,
 }
 
+/// Where a broken line starts: whole indentation levels, then alignment
+/// columns. They stay apart because only levels scale between the measured
+/// and the emitted width.
+#[derive(Clone, Copy, Default)]
+struct Indentation {
+    levels: u32,
+    align: u32,
+}
+
+impl Indentation {
+    fn indent(self) -> Self {
+        Self {
+            levels: self.levels.saturating_add(1),
+            ..self
+        }
+    }
+
+    fn align(self, columns: usize) -> Self {
+        Self {
+            align: self.align.saturating_add(u32::try_from(columns).unwrap_or(u32::MAX)),
+            ..self
+        }
+    }
+
+    /// The width of the text printed on a line that started here, given
+    /// the measured `position`. Text measures the same as it prints.
+    fn text_width(self, position: usize, options: PrintOptions) -> usize {
+        position.saturating_sub(self.width(options.fit_indent_width))
+    }
+
+    /// The output column of `position` on a line that started here.
+    fn column(self, position: usize, options: PrintOptions) -> usize {
+        self.width(options.indent_width)
+            .saturating_add(self.text_width(position, options))
+    }
+
+    /// The width, in units of `level_width` per level, plus the alignment.
+    fn width(self, level_width: usize) -> usize {
+        (self.levels as usize)
+            .saturating_mul(level_width)
+            .saturating_add(self.align as usize)
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Command {
-    indent: usize,
+    indent: Indentation,
     mode: Mode,
     id: u32,
 }
@@ -522,7 +612,7 @@ struct Command {
 struct Suffix {
     order: usize,
     priority: u8,
-    indent: usize,
+    indent: Indentation,
     mode: Mode,
     contents: Fragment,
 }
@@ -662,11 +752,21 @@ fn render<T: Output>(document: &Document, source: &str, options: PrintOptions, m
 
     let mut position = 0usize;
     let mut commands = Vec::new();
-    push_all(&mut commands, document, document.root, 0, Mode::Break);
+    push_all(
+        &mut commands,
+        document,
+        document.root,
+        Indentation::default(),
+        Mode::Break,
+    );
     let mut remeasure = false;
     let mut suffixes: Vec<Suffix> = Vec::new();
     let mut suffix_order = 0usize;
     let mut fit_commands = Vec::new();
+    // Where the current line started, and the output column of every open
+    // hang's head.
+    let mut line_start = Indentation::default();
+    let mut hang_starts: Vec<usize> = Vec::new();
 
     while let Some(Command { indent, mode, id }) = commands.pop() {
         let doc = document.doc(id);
@@ -700,7 +800,6 @@ fn render<T: Output>(document: &Document, source: &str, options: PrintOptions, m
                                 indent,
                                 remaining: options.line_width.saturating_sub(position),
                                 within_width: position <= options.line_width,
-                                indent_width: options.fit_indent_width,
                             },
                         ) {
                             Mode::Flat
@@ -730,22 +829,41 @@ fn render<T: Output>(document: &Document, source: &str, options: PrintOptions, m
                 if line.indent {
                     out.trim_trailing();
                     out.write_str("\n");
-                    let output_indent = indent.saturating_mul(options.indent_width) / options.fit_indent_width;
-                    out.write_spaces(output_indent);
-                    position = indent;
+                    out.write_spaces(indent.width(options.indent_width));
+                    position = indent.width(options.fit_indent_width);
+                    line_start = indent;
                 } else {
                     out.write_str("\n");
                     position = 0;
+                    line_start = Indentation::default();
                 }
             }
-            Doc::Indent(contents) => push_all(
+            Doc::Indent(contents) => push_all(&mut commands, document, *contents, indent.indent(), mode),
+            Doc::Align(columns, contents) => push_all(
                 &mut commands,
                 document,
                 *contents,
-                indent.saturating_add(options.fit_indent_width),
+                indent.align(*columns as usize),
                 mode,
             ),
-            Doc::Align(units, contents) => push_all(&mut commands, document, *contents, indent + *units as usize, mode),
+            Doc::Hang { head, tail } => {
+                hang_starts.push(line_start.column(position, options));
+                push_all(&mut commands, document, *tail, indent, mode);
+                push_all(&mut commands, document, *head, indent, mode);
+            }
+            Doc::HangTail { limit, contents } => {
+                let column = line_start.column(position, options);
+                // Only a hang pushes its tail, straight after pushing its start, so
+                // there is always a start to pop. Falling back to the tail's own
+                // column, which aligns it, keeps rendering total.
+                let start = hang_starts.pop().unwrap_or(column);
+                let indent = if column.saturating_sub(start) <= *limit as usize {
+                    line_start.align(line_start.text_width(position, options))
+                } else {
+                    indent
+                };
+                push_all(&mut commands, document, *contents, indent, mode);
+            }
             // Trimmed spaces outnumber the units they were counted as; nothing
             // reads `position` again before the next line resets it.
             Doc::Trim => position = position.saturating_sub(out.trim_trailing()),
@@ -773,7 +891,7 @@ fn render<T: Output>(document: &Document, source: &str, options: PrintOptions, m
     out
 }
 
-fn push_all(commands: &mut Vec<Command>, document: &Document, docs: Fragment, indent: usize, mode: Mode) {
+fn push_all(commands: &mut Vec<Command>, document: &Document, docs: Fragment, indent: Indentation, mode: Mode) {
     commands.extend(document.ids(docs).iter().rev().map(|&id| Command { indent, mode, id }));
 }
 
@@ -788,10 +906,9 @@ fn flush_suffixes(commands: &mut Vec<Command>, document: &Document, suffixes: &m
 /// Whether `contents` printed flat, followed by whatever of `rest` is needed
 /// to reach the next line break, fits in `remaining` columns.
 struct FitOptions {
-    indent: usize,
+    indent: Indentation,
     remaining: usize,
     within_width: bool,
-    indent_width: usize,
 }
 
 fn fits(
@@ -850,14 +967,17 @@ fn fits(
                 }
                 return true;
             }
-            Doc::Indent(contents) => push_all(
-                commands,
-                document,
-                *contents,
-                indent.saturating_add(options.indent_width),
-                mode,
-            ),
-            Doc::Align(units, contents) => push_all(commands, document, *contents, indent + *units as usize, mode),
+            Doc::Indent(contents) => push_all(commands, document, *contents, indent.indent(), mode),
+            Doc::Align(columns, contents) => {
+                push_all(commands, document, *contents, indent.align(*columns as usize), mode)
+            }
+            // Measuring stops at the first broken line, so the column a hang
+            // aligns to never matters here.
+            Doc::Hang { head, tail } => {
+                push_all(commands, document, *tail, indent, mode);
+                push_all(commands, document, *head, indent, mode);
+            }
+            Doc::HangTail { contents, .. } => push_all(commands, document, *contents, indent, mode),
             Doc::Trim => {
                 remaining += trailing_whitespace as isize;
                 trailing_whitespace = 0;
@@ -915,7 +1035,7 @@ mod tests {
     }
 
     #[test]
-    fn flat_when_it_fits() {
+    fn test_flat_when_it_fits() {
         let s = render(
             |b| {
                 b.group(|b| {
@@ -936,7 +1056,7 @@ mod tests {
     }
 
     #[test]
-    fn breaks_with_four_space_indent_counted_as_two() {
+    fn test_breaks_with_four_space_indent_counted_as_two() {
         let s = render(
             |b| {
                 b.group(|b| {
@@ -957,7 +1077,7 @@ mod tests {
     }
 
     #[test]
-    fn forced_break_propagates_to_enclosing_groups() {
+    fn test_forced_break_propagates_to_enclosing_groups() {
         let s = render(
             |b| {
                 b.group(|b| {
@@ -976,7 +1096,7 @@ mod tests {
     }
 
     #[test]
-    fn line_suffix_defers_to_end_of_line() {
+    fn test_line_suffix_defers_to_end_of_line() {
         let s = render(
             |b| {
                 b.text("x = 1");
@@ -990,7 +1110,7 @@ mod tests {
     }
 
     #[test]
-    fn if_break_selects_by_mode() {
+    fn test_if_break_selects_by_mode() {
         let doc = |b: &mut Builder| {
             b.group(|b| {
                 b.text("f(");
@@ -1008,7 +1128,7 @@ mod tests {
     }
 
     #[test]
-    fn trim_refunds_only_trailing_whitespace_while_fitting() {
+    fn test_trim_refunds_only_trailing_whitespace_while_fitting() {
         let s = render(
             |b| {
                 b.group(|b| {
@@ -1025,7 +1145,7 @@ mod tests {
     }
 
     #[test]
-    fn output_and_fit_indentation_are_independent() {
+    fn test_output_and_fit_indentation_are_independent() {
         let mut b = Builder::new();
         b.group(|b| {
             b.text("[");
@@ -1053,7 +1173,72 @@ mod tests {
     }
 
     #[test]
-    fn compares_rendered_output_without_materialising_it() {
+    fn test_alignment_columns_do_not_scale_with_the_indent() {
+        let s = render(
+            |b| {
+                b.indent(|b| {
+                    b.hard();
+                    b.text("abc ");
+                    b.push_target();
+                    b.group(|b| {
+                        b.text("d,");
+                        b.space();
+                        b.text("e");
+                    });
+                    b.close_align(4);
+                });
+            },
+            8,
+        );
+
+        // The level emits four spaces and the alignment four more columns,
+        // where scaling both would put `e` at twelve. Measuring charges the
+        // level two, so `abc d, e` reaches column 10 and breaks at width 8.
+        assert_eq!(s, "\n    abc d,\n        e");
+    }
+
+    #[test]
+    fn test_hangs_under_the_column_the_tail_starts_at() {
+        let hang = |limit: usize| {
+            move |b: &mut Builder| {
+                b.indent(|b| {
+                    b.hard();
+                    b.push_target();
+                    b.group(|b| {
+                        b.text("f(");
+                        b.indent(|b| {
+                            b.soft();
+                            b.text("a");
+                        });
+                        b.soft();
+                        b.text(").g ");
+                    });
+                    let head = b.pop_target();
+                    b.push_target();
+                    b.group(|b| {
+                        b.text("x,");
+                        b.space();
+                        b.text("y");
+                    });
+                    b.close_hang(head, limit);
+                });
+            }
+        };
+
+        // Flat, the tail starts eleven columns in: the level's four spaces
+        // and `f(a).g `.
+        assert_eq!(render(hang(usize::MAX), 12), "\n    f(a).g x,\n           y");
+        // Broken, it starts on the head's last line, after `).g `.
+        assert_eq!(
+            render(hang(usize::MAX), 6),
+            "\n    f(\n        a\n    ).g x,\n        y"
+        );
+        // Seven columns past the head's start is beyond a limit of six.
+        assert_eq!(render(hang(6), 12), "\n    f(a).g x,\n    y");
+    }
+
+    #[test]
+    fn test_compares_rendered_output_without_materialising_it() {
         let mut b = Builder::new();
         b.text("a  ");
         b.trim();
@@ -1076,7 +1261,7 @@ mod tests {
     }
 
     #[test]
-    fn source_spans_are_rendered_without_owned_text() {
+    fn test_source_spans_are_rendered_without_owned_text() {
         let mut b = Builder::new();
         b.source(0, 1);
         b.source(1, 3);

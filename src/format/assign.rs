@@ -9,20 +9,16 @@
 //! value: the brackets break instead.
 
 use ruby_prism::{
-    ArgumentsNode, CallAndWriteNode, CallOperatorWriteNode, CallOrWriteNode, CallTargetNode, ClassVariableAndWriteNode,
-    ClassVariableOperatorWriteNode, ClassVariableOrWriteNode, ClassVariableTargetNode, ClassVariableWriteNode,
-    ConstantAndWriteNode, ConstantOperatorWriteNode, ConstantOrWriteNode, ConstantPathAndWriteNode,
-    ConstantPathOperatorWriteNode, ConstantPathOrWriteNode, ConstantPathTargetNode, ConstantPathWriteNode,
-    ConstantTargetNode, ConstantWriteNode, GlobalVariableAndWriteNode, GlobalVariableOperatorWriteNode,
-    GlobalVariableOrWriteNode, GlobalVariableTargetNode, GlobalVariableWriteNode, IndexAndWriteNode,
-    IndexOperatorWriteNode, IndexOrWriteNode, IndexTargetNode, InstanceVariableAndWriteNode,
-    InstanceVariableOperatorWriteNode, InstanceVariableOrWriteNode, InstanceVariableTargetNode,
-    InstanceVariableWriteNode, LocalVariableAndWriteNode, LocalVariableOperatorWriteNode, LocalVariableOrWriteNode,
-    LocalVariableTargetNode, LocalVariableWriteNode, Location, MultiTargetNode, MultiWriteNode, Node,
+    ClassVariableAndWriteNode, ClassVariableOperatorWriteNode, ClassVariableOrWriteNode, ClassVariableTargetNode,
+    ClassVariableWriteNode, ConstantAndWriteNode, ConstantOperatorWriteNode, ConstantOrWriteNode, ConstantTargetNode,
+    ConstantWriteNode, GlobalVariableAndWriteNode, GlobalVariableOperatorWriteNode, GlobalVariableOrWriteNode,
+    GlobalVariableTargetNode, GlobalVariableWriteNode, InstanceVariableAndWriteNode, InstanceVariableOperatorWriteNode,
+    InstanceVariableOrWriteNode, InstanceVariableTargetNode, InstanceVariableWriteNode, LocalVariableAndWriteNode,
+    LocalVariableOperatorWriteNode, LocalVariableOrWriteNode, LocalVariableTargetNode, LocalVariableWriteNode,
 };
 
-use super::{Formatter, calls};
 use crate::doc::{SOFT, SPACE};
+use crate::format::{Formatter, calls};
 
 /// `lhs <operator> value` for every assignment operator (`=`, `||=`, `&&=`,
 /// `+=`, ...). The whole assignment is one group: when it does not fit, the
@@ -36,7 +32,7 @@ pub fn assignment(
     f: &mut Formatter<'_>,
     lhs: impl FnOnce(&mut Formatter<'_>),
     operator: &'static str,
-    value: &Node<'_>,
+    value: &ruby_prism::Node<'_>,
 ) {
     assignment_with(f, lhs, operator == "=", |f| f.b.text(operator), value);
 }
@@ -44,8 +40,8 @@ pub fn assignment(
 fn located_assignment(
     f: &mut Formatter<'_>,
     lhs: impl FnOnce(&mut Formatter<'_>),
-    operator: &Location<'_>,
-    value: &Node<'_>,
+    operator: &ruby_prism::Location<'_>,
+    value: &ruby_prism::Node<'_>,
 ) {
     let plain = f.slice(operator) == "=";
     assignment_with(f, lhs, plain, |f| f.text_of(operator), value);
@@ -56,7 +52,7 @@ fn assignment_with(
     lhs: impl FnOnce(&mut Formatter<'_>),
     plain: bool,
     operator: impl FnOnce(&mut Formatter<'_>),
-    value: &Node<'_>,
+    value: &ruby_prism::Node<'_>,
 ) {
     // `x = # c` moves even a bracketed value down, the comment ending the
     // line; `x ||= # c` keeps it inline and the comment trails the value.
@@ -73,7 +69,7 @@ fn assignment_with(
 
 /// The value part of [`assignment`], after the operator. Values that stay
 /// inline are preceded by a space; the rest sit in an indented line.
-fn assignment_value(f: &mut Formatter<'_>, value: &Node<'_>, inline: bool) {
+fn assignment_value(f: &mut Formatter<'_>, value: &ruby_prism::Node<'_>, inline: bool) {
     if inline {
         f.b.text(" ");
         f.node(value);
@@ -90,25 +86,25 @@ fn assignment_value(f: &mut Formatter<'_>, value: &Node<'_>, inline: bool) {
 /// one of those whose members all have parenthesised (or no) arguments and no
 /// block. Everything else — calls, blocks, operators, strings, constants —
 /// moves to the next line.
-pub fn stays_inline(f: &Formatter<'_>, value: &Node<'_>) -> bool {
+pub fn stays_inline(f: &Formatter<'_>, value: &ruby_prism::Node<'_>) -> bool {
     match value {
-        Node::ArrayNode { .. } => value.as_array_node().expect("kind").opening_loc().is_some(),
-        Node::HashNode { .. } | Node::LambdaNode { .. } => true,
-        Node::StringNode { .. } => value
+        ruby_prism::Node::ArrayNode { .. } => value.as_array_node().expect("kind").opening_loc().is_some(),
+        ruby_prism::Node::HashNode { .. } | ruby_prism::Node::LambdaNode { .. } => true,
+        ruby_prism::Node::StringNode { .. } => value
             .as_string_node()
             .expect("kind")
             .opening_loc()
             .is_some_and(|l| is_heredoc(f, &l)),
-        Node::InterpolatedStringNode { .. } => value
+        ruby_prism::Node::InterpolatedStringNode { .. } => value
             .as_interpolated_string_node()
             .expect("kind")
             .opening_loc()
             .is_some_and(|l| is_heredoc(f, &l)),
-        Node::XStringNode { .. } => is_heredoc(f, &value.as_x_string_node().expect("kind").opening_loc()),
-        Node::InterpolatedXStringNode { .. } => {
+        ruby_prism::Node::XStringNode { .. } => is_heredoc(f, &value.as_x_string_node().expect("kind").opening_loc()),
+        ruby_prism::Node::InterpolatedXStringNode { .. } => {
             is_heredoc(f, &value.as_interpolated_x_string_node().expect("kind").opening_loc())
         }
-        Node::CallNode { .. } => {
+        ruby_prism::Node::CallNode { .. } => {
             let call = value.as_call_node().expect("kind");
             // The same-line layout keeps any call or chain beside the
             // operator, except bare command calls, whose unbracketed
@@ -129,20 +125,24 @@ pub fn stays_inline(f: &Formatter<'_>, value: &Node<'_>) -> bool {
                 && call.message_loc().is_some()
                 && !call.is_attribute_write()
                 && !(call.arguments().is_some() && !calls::parenthesised(f, &call))
-                && !matches!(call.block(), Some(Node::BlockNode { .. }))
+                && !matches!(call.block(), Some(ruby_prism::Node::BlockNode { .. }))
                 && stays_inline(f, &receiver)
         }
         _ => false,
     }
 }
 
-fn is_heredoc(f: &Formatter<'_>, opening: &Location<'_>) -> bool {
+fn is_heredoc(f: &Formatter<'_>, opening: &ruby_prism::Location<'_>) -> bool {
     f.slice(opening).starts_with("<<")
 }
 
 /// `receiver[args]` as the target of a write. The receiver shares the group,
 /// so a receiver that had to break leaves the brackets broken too.
-fn index_target(f: &mut Formatter<'_>, receiver: &Node<'_>, arguments: Option<ArgumentsNode<'_>>) {
+fn index_target(
+    f: &mut Formatter<'_>,
+    receiver: &ruby_prism::Node<'_>,
+    arguments: Option<ruby_prism::ArgumentsNode<'_>>,
+) {
     f.group(|f| {
         f.node(receiver);
         match arguments {
@@ -164,10 +164,10 @@ fn index_target(f: &mut Formatter<'_>, receiver: &Node<'_>, arguments: Option<Ar
 /// statement does not fit, the brackets break around the index arguments.
 fn index_write(
     f: &mut Formatter<'_>,
-    receiver: &Node<'_>,
-    arguments: Option<ArgumentsNode<'_>>,
-    operator: &Location<'_>,
-    value: &Node<'_>,
+    receiver: &ruby_prism::Node<'_>,
+    arguments: Option<ruby_prism::ArgumentsNode<'_>>,
+    operator: &ruby_prism::Location<'_>,
+    value: &ruby_prism::Node<'_>,
 ) {
     // `a[i] ||= # c` stays on one line, the comment trailing the value.
     f.header_break = false;
@@ -179,7 +179,7 @@ fn index_write(
 }
 
 /// `.` or `&.` between a receiver and its attribute; `::` prints as `.`.
-fn call_operator(f: &mut Formatter<'_>, operator: Option<Location<'_>>) {
+fn call_operator(f: &mut Formatter<'_>, operator: Option<ruby_prism::Location<'_>>) {
     if let Some(operator) = operator {
         let text = if f.slice(&operator) == "&." { "&." } else { "." };
         f.b.text(text);
@@ -188,9 +188,9 @@ fn call_operator(f: &mut Formatter<'_>, operator: Option<Location<'_>>) {
 
 fn attribute_target(
     f: &mut Formatter<'_>,
-    receiver: Option<Node<'_>>,
-    operator: Option<Location<'_>>,
-    message: Option<Location<'_>>,
+    receiver: Option<ruby_prism::Node<'_>>,
+    operator: Option<ruby_prism::Location<'_>>,
+    message: Option<ruby_prism::Location<'_>>,
 ) {
     if let Some(receiver) = receiver {
         f.node(&receiver);
@@ -201,7 +201,7 @@ fn attribute_target(
     }
 }
 
-fn constant_path_target(f: &mut Formatter<'_>, parent: Option<Node<'_>>, name: &Location<'_>) {
+fn constant_path_target(f: &mut Formatter<'_>, parent: Option<ruby_prism::Node<'_>>, name: &ruby_prism::Location<'_>) {
     if let Some(parent) = parent {
         f.node(&parent);
     }
@@ -209,7 +209,7 @@ fn constant_path_target(f: &mut Formatter<'_>, parent: Option<Node<'_>>, name: &
     f.text_of(name);
 }
 
-pub fn call_and_write_node(f: &mut Formatter<'_>, node: &CallAndWriteNode<'_>) {
+pub fn call_and_write_node(f: &mut Formatter<'_>, node: &ruby_prism::CallAndWriteNode<'_>) {
     located_assignment(
         f,
         |f| attribute_target(f, node.receiver(), node.call_operator_loc(), node.message_loc()),
@@ -218,7 +218,7 @@ pub fn call_and_write_node(f: &mut Formatter<'_>, node: &CallAndWriteNode<'_>) {
     );
 }
 
-pub fn call_operator_write_node(f: &mut Formatter<'_>, node: &CallOperatorWriteNode<'_>) {
+pub fn call_operator_write_node(f: &mut Formatter<'_>, node: &ruby_prism::CallOperatorWriteNode<'_>) {
     located_assignment(
         f,
         |f| attribute_target(f, node.receiver(), node.call_operator_loc(), node.message_loc()),
@@ -227,7 +227,7 @@ pub fn call_operator_write_node(f: &mut Formatter<'_>, node: &CallOperatorWriteN
     );
 }
 
-pub fn call_or_write_node(f: &mut Formatter<'_>, node: &CallOrWriteNode<'_>) {
+pub fn call_or_write_node(f: &mut Formatter<'_>, node: &ruby_prism::CallOrWriteNode<'_>) {
     located_assignment(
         f,
         |f| attribute_target(f, node.receiver(), node.call_operator_loc(), node.message_loc()),
@@ -236,7 +236,7 @@ pub fn call_or_write_node(f: &mut Formatter<'_>, node: &CallOrWriteNode<'_>) {
     );
 }
 
-pub fn call_target_node(f: &mut Formatter<'_>, node: &CallTargetNode<'_>) {
+pub fn call_target_node(f: &mut Formatter<'_>, node: &ruby_prism::CallTargetNode<'_>) {
     attribute_target(
         f,
         Some(node.receiver()),
@@ -306,7 +306,7 @@ variable_write_family!(
     constant_write_node: ConstantWriteNode
 );
 
-pub fn constant_path_and_write_node(f: &mut Formatter<'_>, node: &ConstantPathAndWriteNode<'_>) {
+pub fn constant_path_and_write_node(f: &mut Formatter<'_>, node: &ruby_prism::ConstantPathAndWriteNode<'_>) {
     located_assignment(
         f,
         |f| f.node(&node.target().as_node()),
@@ -315,7 +315,7 @@ pub fn constant_path_and_write_node(f: &mut Formatter<'_>, node: &ConstantPathAn
     );
 }
 
-pub fn constant_path_operator_write_node(f: &mut Formatter<'_>, node: &ConstantPathOperatorWriteNode<'_>) {
+pub fn constant_path_operator_write_node(f: &mut Formatter<'_>, node: &ruby_prism::ConstantPathOperatorWriteNode<'_>) {
     located_assignment(
         f,
         |f| f.node(&node.target().as_node()),
@@ -324,7 +324,7 @@ pub fn constant_path_operator_write_node(f: &mut Formatter<'_>, node: &ConstantP
     );
 }
 
-pub fn constant_path_or_write_node(f: &mut Formatter<'_>, node: &ConstantPathOrWriteNode<'_>) {
+pub fn constant_path_or_write_node(f: &mut Formatter<'_>, node: &ruby_prism::ConstantPathOrWriteNode<'_>) {
     located_assignment(
         f,
         |f| f.node(&node.target().as_node()),
@@ -333,11 +333,11 @@ pub fn constant_path_or_write_node(f: &mut Formatter<'_>, node: &ConstantPathOrW
     );
 }
 
-pub fn constant_path_target_node(f: &mut Formatter<'_>, node: &ConstantPathTargetNode<'_>) {
+pub fn constant_path_target_node(f: &mut Formatter<'_>, node: &ruby_prism::ConstantPathTargetNode<'_>) {
     constant_path_target(f, node.parent(), &node.name_loc());
 }
 
-pub fn constant_path_write_node(f: &mut Formatter<'_>, node: &ConstantPathWriteNode<'_>) {
+pub fn constant_path_write_node(f: &mut Formatter<'_>, node: &ruby_prism::ConstantPathWriteNode<'_>) {
     assignment(f, |f| f.node(&node.target().as_node()), "=", &node.value());
 }
 
@@ -349,7 +349,7 @@ variable_write_family!(
     global_variable_write_node: GlobalVariableWriteNode
 );
 
-pub fn index_and_write_node(f: &mut Formatter<'_>, node: &IndexAndWriteNode<'_>) {
+pub fn index_and_write_node(f: &mut Formatter<'_>, node: &ruby_prism::IndexAndWriteNode<'_>) {
     let Some(receiver) = node.receiver() else {
         f.unsupported("IndexAndWriteNode without receiver", &node.location());
         return;
@@ -361,7 +361,7 @@ pub fn index_and_write_node(f: &mut Formatter<'_>, node: &IndexAndWriteNode<'_>)
     index_write(f, &receiver, node.arguments(), &node.operator_loc(), &node.value());
 }
 
-pub fn index_operator_write_node(f: &mut Formatter<'_>, node: &IndexOperatorWriteNode<'_>) {
+pub fn index_operator_write_node(f: &mut Formatter<'_>, node: &ruby_prism::IndexOperatorWriteNode<'_>) {
     let Some(receiver) = node.receiver() else {
         f.unsupported("IndexOperatorWriteNode without receiver", &node.location());
         return;
@@ -379,7 +379,7 @@ pub fn index_operator_write_node(f: &mut Formatter<'_>, node: &IndexOperatorWrit
     );
 }
 
-pub fn index_or_write_node(f: &mut Formatter<'_>, node: &IndexOrWriteNode<'_>) {
+pub fn index_or_write_node(f: &mut Formatter<'_>, node: &ruby_prism::IndexOrWriteNode<'_>) {
     let Some(receiver) = node.receiver() else {
         f.unsupported("IndexOrWriteNode without receiver", &node.location());
         return;
@@ -391,7 +391,7 @@ pub fn index_or_write_node(f: &mut Formatter<'_>, node: &IndexOrWriteNode<'_>) {
     index_write(f, &receiver, node.arguments(), &node.operator_loc(), &node.value());
 }
 
-pub fn index_target_node(f: &mut Formatter<'_>, node: &IndexTargetNode<'_>) {
+pub fn index_target_node(f: &mut Formatter<'_>, node: &ruby_prism::IndexTargetNode<'_>) {
     if node.block().is_some() {
         f.unsupported("IndexTargetNode with block", &node.location());
         return;
@@ -419,12 +419,12 @@ variable_write_family!(
 /// Breakable lists break one target per line; a flat one never does.
 fn targets<'pr>(
     f: &mut Formatter<'_>,
-    lefts: impl Iterator<Item = Node<'pr>>,
-    rest: Option<Node<'pr>>,
-    rights: impl Iterator<Item = Node<'pr>>,
+    lefts: impl Iterator<Item = ruby_prism::Node<'pr>>,
+    rest: Option<ruby_prism::Node<'pr>>,
+    rights: impl Iterator<Item = ruby_prism::Node<'pr>>,
 ) {
-    let mut nodes: Vec<Node<'_>> = lefts.collect();
-    let implicit_rest = matches!(rest, Some(Node::ImplicitRestNode { .. }));
+    let mut nodes: Vec<ruby_prism::Node<'_>> = lefts.collect();
+    let implicit_rest = matches!(rest, Some(ruby_prism::Node::ImplicitRestNode { .. }));
     if let Some(rest) = rest.filter(|_| !implicit_rest) {
         nodes.push(rest);
     }
@@ -437,7 +437,7 @@ fn targets<'pr>(
 
 /// `(a, b)` nested in a target list or block parameters; without its parens
 /// (a `for` index) the targets print bare and stay on the `for` line.
-pub fn multi_target_node(f: &mut Formatter<'_>, node: &MultiTargetNode<'_>) {
+pub fn multi_target_node(f: &mut Formatter<'_>, node: &ruby_prism::MultiTargetNode<'_>) {
     if node.lparen_loc().is_none() {
         targets(f, node.lefts().iter(), node.rest(), node.rights().iter());
         return;
@@ -456,12 +456,12 @@ pub fn multi_target_node(f: &mut Formatter<'_>, node: &MultiTargetNode<'_>) {
 /// `a, b = 1, 2`. Targets and values each break one per line; the value
 /// always moves to an indented line when the statement does not fit, even
 /// an array literal. Parentheses around the whole target list are dropped.
-pub fn multi_write_node(f: &mut Formatter<'_>, node: &MultiWriteNode<'_>) {
+pub fn multi_write_node(f: &mut Formatter<'_>, node: &ruby_prism::MultiWriteNode<'_>) {
     f.group(|f| {
         f.group(|f| {
-            let mut lefts: Vec<Node<'_>> = node.lefts().iter().collect();
+            let mut lefts: Vec<ruby_prism::Node<'_>> = node.lefts().iter().collect();
             let mut rest = node.rest();
-            let mut rights: Vec<Node<'_>> = node.rights().iter().collect();
+            let mut rights: Vec<ruby_prism::Node<'_>> = node.rights().iter().collect();
             while let [only] = lefts.as_slice() {
                 let Some(inner) = only
                     .as_multi_target_node()

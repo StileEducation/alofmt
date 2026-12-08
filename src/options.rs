@@ -1,4 +1,4 @@
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, ensure};
 use serde::Deserialize;
 
 /// Formatting policy used by [`crate::format_with_options`].
@@ -36,8 +36,9 @@ pub struct FormatOptions {
     /// Command-call names whose continuations do not align under the first
     /// argument.
     pub unaligned_command_calls: Vec<String>,
-    /// Do not align a command continuation when its prefix exceeds this many
-    /// columns. Zero disables prefix alignment.
+    /// Do not align a command continuation when the first argument starts
+    /// more than this many columns past the start of a call with a receiver.
+    /// Zero disables prefix alignment.
     pub max_command_alignment: usize,
     /// Where the contents of a command call's sole bracketed argument sit
     /// when the call has to break.
@@ -157,14 +158,14 @@ pub enum BlockDelimiters {
 impl FormatOptions {
     /// Parse a strict TOML configuration, filling omitted fields from the
     /// project-neutral defaults.
-    pub fn from_toml(source: &str) -> Result<Self> {
+    pub fn from_toml(source: &str) -> anyhow::Result<Self> {
         let options: Self = toml::from_str(source).context("parse formatter configuration")?;
         options.validate()?;
         Ok(options)
     }
 
     /// Validate options assembled programmatically.
-    pub fn validate(&self) -> Result<()> {
+    pub fn validate(&self) -> anyhow::Result<()> {
         ensure!(self.line_width > 0, "line width must be greater than zero");
         ensure!(self.indent_width > 0, "indent width must be greater than zero");
         ensure!(self.fit_indent_width > 0, "fit indent width must be greater than zero");
@@ -254,7 +255,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn defaults_do_not_encode_project_method_names_or_syntax_rewrites() {
+    fn test_defaults_do_not_encode_project_method_names_or_syntax_rewrites() {
         let options = FormatOptions::default();
 
         assert_eq!(options.indent_width, options.fit_indent_width);
@@ -290,7 +291,7 @@ mod tests {
     }
 
     #[test]
-    fn parses_call_policies() {
+    fn test_parses_call_policies() {
         let options = FormatOptions::from_toml(
             r#"
                 method_call_with_args_parentheses = "require_parentheses"
@@ -316,7 +317,7 @@ mod tests {
     }
 
     #[test]
-    fn parses_omit_call_policies() {
+    fn test_parses_omit_call_policies() {
         let options = FormatOptions::from_toml(
             r#"
                 method_call_with_args_parentheses = "omit_parentheses"
@@ -338,7 +339,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_empty_method_names() {
+    fn test_rejects_empty_method_names() {
         let options = FormatOptions {
             allowed_methods: vec![String::new()],
             ..FormatOptions::default()
@@ -351,7 +352,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_zero_widths() {
+    fn test_rejects_zero_widths() {
         let options = FormatOptions {
             line_width: 0,
             ..FormatOptions::default()
@@ -364,7 +365,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_multiline_ignore_directives() {
+    fn test_rejects_multiline_ignore_directives() {
         let options = FormatOptions {
             ignore_directives: vec!["alofmt-ignore\nnext".to_owned()],
             ..FormatOptions::default()
@@ -380,7 +381,7 @@ mod tests {
     }
 
     #[test]
-    fn parses_partial_configuration_over_defaults() {
+    fn test_parses_partial_configuration_over_defaults() {
         let options = FormatOptions::from_toml(
             r#"
                 line_width = 100
@@ -401,7 +402,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_unknown_configuration_fields() {
+    fn test_rejects_unknown_configuration_fields() {
         let error = FormatOptions::from_toml("line_wdith = 100").expect_err("misspelled field should fail");
 
         assert!(error.to_string().contains("parse formatter configuration"));

@@ -57,7 +57,7 @@ foo(
     b,
 )
 foo a, # command
-        b
+    b
 foo(a) # after call
 foo(
     # before first

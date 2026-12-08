@@ -12,39 +12,34 @@
 //! visible. A misclassified call is a style difference only: `self.foo` and
 //! `foo` call the same method on Ruby 2.7 and later.
 
-use ruby_prism::{CallNode, Node};
-use rustc_hash::FxHashSet as HashSet;
-
-use super::control::span_of;
-use crate::FormatOptions;
-use crate::options::{MethodCallParentheses, RedundantSelf};
+use crate::format::control::span_of;
 
 #[derive(Default)]
 pub struct State {
-    member_calls: HashSet<(usize, usize)>,
-    macro_calls: HashSet<(usize, usize)>,
-    shadowed_calls: HashSet<(usize, usize)>,
-    tail_nodes: HashSet<(usize, usize)>,
-    arguments_with_blocks: HashSet<(usize, usize)>,
+    member_calls: rustc_hash::FxHashSet<(usize, usize)>,
+    macro_calls: rustc_hash::FxHashSet<(usize, usize)>,
+    shadowed_calls: rustc_hash::FxHashSet<(usize, usize)>,
+    tail_nodes: rustc_hash::FxHashSet<(usize, usize)>,
+    arguments_with_blocks: rustc_hash::FxHashSet<(usize, usize)>,
 }
 
 impl State {
     /// A call with no receiver, or `self` as the receiver, to a method
     /// defined in the enclosing body at the same `self` level as the call.
-    pub fn is_member_call(&self, node: &CallNode<'_>) -> bool {
+    pub fn is_member_call(&self, node: &ruby_prism::CallNode<'_>) -> bool {
         is_member_candidate(node) && self.member_calls.contains(&span_of(&node.as_node()))
     }
 
     /// A receiverless call that is a statement of a class, module,
     /// singleton-class or top-level body, or of a block attached to a macro.
-    pub fn in_macro_position(&self, node: &CallNode<'_>) -> bool {
+    pub fn in_macro_position(&self, node: &ruby_prism::CallNode<'_>) -> bool {
         node.receiver().is_none() && self.macro_calls.contains(&span_of(&node.as_node()))
     }
 
     /// A call with no receiver, or `self` as the receiver, whose name is
     /// also a local variable in scope, or the implicit block parameter `it`:
     /// spelled bare, it would read as the variable.
-    pub fn is_shadowed(&self, node: &CallNode<'_>) -> bool {
+    pub fn is_shadowed(&self, node: &ruby_prism::CallNode<'_>) -> bool {
         is_member_candidate(node) && self.shadowed_calls.contains(&span_of(&node.as_node()))
     }
 
@@ -52,14 +47,14 @@ impl State {
     /// a statement; the value of an assignment, or the sole value of
     /// `return`, `break` or `next`, that is itself in tail position; or the
     /// expression of a rescue modifier.
-    pub fn in_tail_position(&self, node: &Node<'_>) -> bool {
+    pub fn in_tail_position(&self, node: &ruby_prism::Node<'_>) -> bool {
         self.tail_nodes.contains(&span_of(node))
     }
 
     /// A call, `super` or `yield` with a block somewhere in its arguments.
     /// Printed flat without parentheses, a `do` block there would bind to
     /// the outer call, and a brace block may become one when it breaks.
-    pub fn arguments_contain_block(&self, node: &Node<'_>) -> bool {
+    pub fn arguments_contain_block(&self, node: &ruby_prism::Node<'_>) -> bool {
         self.arguments_with_blocks.contains(&span_of(node))
     }
 }
@@ -76,13 +71,13 @@ pub(super) enum Level {
 /// definition.
 #[derive(Default)]
 struct Frame<'pr> {
-    instance: HashSet<&'pr [u8]>,
-    singleton: HashSet<&'pr [u8]>,
+    instance: rustc_hash::FxHashSet<&'pr [u8]>,
+    singleton: rustc_hash::FxHashSet<&'pr [u8]>,
     pending: Vec<((usize, usize), Level, &'pr [u8])>,
 }
 
 impl<'pr> Frame<'pr> {
-    fn names(&mut self, level: Level) -> &mut HashSet<&'pr [u8]> {
+    fn names(&mut self, level: Level) -> &mut rustc_hash::FxHashSet<&'pr [u8]> {
         match level {
             Level::Instance => &mut self.instance,
             Level::Singleton => &mut self.singleton,
@@ -94,7 +89,7 @@ impl<'pr> Frame<'pr> {
 /// the scopes outside it, up to the nearest `def`, class body or program.
 struct Scope<'pr> {
     closed: bool,
-    locals: HashSet<&'pr [u8]>,
+    locals: rustc_hash::FxHashSet<&'pr [u8]>,
 }
 
 /// What the current lexical position means for definitions and calls;
@@ -137,7 +132,7 @@ struct Track {
 
 /// The bookkeeping the analysis walk keeps while it visits the tree.
 pub(super) struct MembersWalk<'o, 'pr> {
-    options: &'o FormatOptions,
+    options: &'o crate::FormatOptions,
     track: Track,
     frames: Vec<Frame<'pr>>,
     scopes: Vec<Scope<'pr>>,
@@ -155,20 +150,24 @@ pub(super) struct MembersWalk<'o, 'pr> {
 }
 
 impl<'o, 'pr> MembersWalk<'o, 'pr> {
-    pub(super) fn new(options: &'o FormatOptions) -> Self {
-        let requires = |policy: MethodCallParentheses| policy == MethodCallParentheses::RequireParentheses;
-        let omits = |policy: MethodCallParentheses| policy == MethodCallParentheses::OmitParentheses;
+    pub(super) fn new(options: &'o crate::FormatOptions) -> Self {
+        let requires = |policy: crate::options::MethodCallParentheses| {
+            policy == crate::options::MethodCallParentheses::RequireParentheses
+        };
+        let omits = |policy: crate::options::MethodCallParentheses| {
+            policy == crate::options::MethodCallParentheses::OmitParentheses
+        };
         Self {
             options,
             track: Track {
                 members: requires(options.method_call_without_args_parentheses)
-                    || options.redundant_self == RedundantSelf::RequireSelf,
+                    || options.redundant_self == crate::options::RedundantSelf::RequireSelf,
                 macros: requires(options.method_call_with_args_parentheses)
                     || requires(options.method_call_without_args_parentheses)
-                    || options.redundant_self == RedundantSelf::RequireSelf,
+                    || options.redundant_self == crate::options::RedundantSelf::RequireSelf,
                 scopes: omits(options.method_call_with_args_parentheses)
                     || omits(options.method_call_without_args_parentheses)
-                    || options.redundant_self == RedundantSelf::OmitSelf,
+                    || options.redundant_self == crate::options::RedundantSelf::OmitSelf,
                 tails: omits(options.method_call_with_args_parentheses),
             },
             frames: Vec::new(),
@@ -186,7 +185,7 @@ impl<'o, 'pr> MembersWalk<'o, 'pr> {
     }
 
     /// Records a call for member matching and local-variable shadowing.
-    pub(super) fn candidate(&mut self, node: &CallNode<'pr>) {
+    pub(super) fn candidate(&mut self, node: &ruby_prism::CallNode<'pr>) {
         if !is_member_candidate(node) {
             return;
         }
@@ -205,7 +204,7 @@ impl<'o, 'pr> MembersWalk<'o, 'pr> {
 
     /// Whether a call is a configured member macro, defining the members
     /// named by its positional symbol and string arguments.
-    pub(super) fn member_macro(&mut self, node: &CallNode<'pr>) -> bool {
+    pub(super) fn member_macro(&mut self, node: &ruby_prism::CallNode<'pr>) -> bool {
         let name = node.name().as_slice();
         let member_macro = node.receiver().is_none() && self.options.member_macros.iter().any(|m| m.as_bytes() == name);
         if member_macro
@@ -216,9 +215,7 @@ impl<'o, 'pr> MembersWalk<'o, 'pr> {
             // could not be called bare anyway.
             for argument in node.arguments().iter().flat_map(|a| a.arguments().iter()) {
                 if let Some(symbol) = argument.as_symbol_node() {
-                    if let Some(value) = symbol.value_loc() {
-                        self.define(level, value.as_slice());
-                    }
+                    self.define(level, symbol.content_loc().as_slice());
                 } else if let Some(string) = argument.as_string_node() {
                     self.define(level, string.content_loc().as_slice());
                 }
@@ -235,7 +232,7 @@ impl<'o, 'pr> MembersWalk<'o, 'pr> {
         }
     }
 
-    pub(super) fn mark_macro(&mut self, statement: &Node<'_>) {
+    pub(super) fn mark_macro(&mut self, statement: &ruby_prism::Node<'_>) {
         if self.track.macros
             && let Some(call) = statement.as_call_node()
             && call.receiver().is_none()
@@ -246,26 +243,26 @@ impl<'o, 'pr> MembersWalk<'o, 'pr> {
 
     /// Records the node kinds whose tail position is ever asked about: the
     /// calls themselves, and the assignments and jumps that pass it on.
-    pub(super) fn mark_tail(&mut self, node: &Node<'_>) {
+    pub(super) fn mark_tail(&mut self, node: &ruby_prism::Node<'_>) {
         if !self.track.tails {
             return;
         }
         if matches!(
             node,
-            Node::CallNode { .. }
-                | Node::SuperNode { .. }
-                | Node::YieldNode { .. }
-                | Node::ReturnNode { .. }
-                | Node::BreakNode { .. }
-                | Node::NextNode { .. }
-        ) || super::control::is_assignment(node)
+            ruby_prism::Node::CallNode { .. }
+                | ruby_prism::Node::SuperNode { .. }
+                | ruby_prism::Node::YieldNode { .. }
+                | ruby_prism::Node::ReturnNode { .. }
+                | ruby_prism::Node::BreakNode { .. }
+                | ruby_prism::Node::NextNode { .. }
+        ) || crate::format::control::is_assignment(node)
         {
             self.state.tail_nodes.insert(span_of(node));
         }
     }
 
     /// Called after an argument list, with the block count from before it.
-    pub(super) fn arguments_visited(&mut self, owner: &Node<'_>, blocks_before: usize) {
+    pub(super) fn arguments_visited(&mut self, owner: &ruby_prism::Node<'_>, blocks_before: usize) {
         if self.track.tails && self.blocks_seen != blocks_before {
             self.state.arguments_with_blocks.insert(span_of(owner));
         }
@@ -320,10 +317,10 @@ impl<'o, 'pr> MembersWalk<'o, 'pr> {
 }
 
 /// A plain method call on an implicit or literal `self` receiver.
-fn is_member_candidate(node: &CallNode<'_>) -> bool {
+fn is_member_candidate(node: &ruby_prism::CallNode<'_>) -> bool {
     let receiver_is_self = match node.receiver() {
         None => true,
-        Some(Node::SelfNode { .. }) => node.call_operator_loc().is_some(),
+        Some(ruby_prism::Node::SelfNode { .. }) => node.call_operator_loc().is_some(),
         Some(_) => false,
     };
     receiver_is_self

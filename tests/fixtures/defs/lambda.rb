@@ -53,11 +53,11 @@ foo.each(&->(a) { x })
 scope :active, -> { where(active: true) }
 scope :recent, ->(days) { where('created_at > ?', days.days.ago) }
 scope :recent,
-            ->(days) do
-                where('created_at > ?', days.days.ago).order(created_at: :desc).limit(
-                    100,
-                )
-            end
+      ->(days) do
+          where('created_at > ?', days.days.ago).order(created_at: :desc).limit(
+              100,
+          )
+      end
 validates :name, presence: true, if: -> { foo? }
 -> { x } # trailing
 ->(a) { x } # trailing

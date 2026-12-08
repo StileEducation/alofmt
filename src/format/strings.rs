@@ -1,7 +1,7 @@
 //! Strings, symbols, regular expressions, command strings, heredocs, and the
 //! `#{}` interpolation they share.
 //!
-//! Delimiter selection obeys [`QuoteStyle`]:
+//! Delimiter selection obeys [`QuoteStyle`](crate::QuoteStyle):
 //!
 //! - Plain strings and quoted symbols use the requested quote only when the
 //!   conversion preserves escapes and interpolation semantics. `Preserve`
@@ -12,18 +12,11 @@
 //! - Command strings always print with backticks.
 //! - Heredoc bodies are verbatim and deferred to the end of the line.
 
-use ruby_prism::{
-    EmbeddedStatementsNode, EmbeddedVariableNode, InterpolatedMatchLastLineNode, InterpolatedRegularExpressionNode,
-    InterpolatedStringNode, InterpolatedSymbolNode, InterpolatedXStringNode, Location, MatchLastLineNode, Node,
-    NodeList, RegularExpressionNode, StringNode, SymbolNode, Visit, XStringNode,
-};
+use ruby_prism::Visit;
 
-use super::Formatter;
-use crate::QuoteStyle;
-use crate::comments::Comment;
 use crate::doc::{self, HARD, HEREDOC_PRIORITY, RETURN};
 
-pub fn string_node(f: &mut Formatter<'_>, node: &StringNode<'_>) {
+pub fn string_node(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::StringNode<'_>) {
     let Some(opening) = node.opening_loc() else {
         // A part of an interpolated string: content verbatim.
         let content = f.slice(&node.content_loc());
@@ -34,29 +27,36 @@ pub fn string_node(f: &mut Formatter<'_>, node: &StringNode<'_>) {
         let closing = node.closing_loc().expect("heredoc has a closing");
         let body = node.content_loc();
         heredoc(f, &opening, &closing, |f| {
-            f.source_lines(body.start_offset(), body.end_offset(), return_line)
+            f.source_lines(body.start() as usize, body.end() as usize, return_line)
         });
         return;
     }
     let content = f.slice(&node.content_loc());
     if f.slice(&opening) == "?" {
         match f.options.quote_style {
-            QuoteStyle::Single => character_literal(f, content),
-            QuoteStyle::Double if can_use_quote(content, '"') => double_quoted(f, content),
-            QuoteStyle::Double | QuoteStyle::Preserve => original_string(f, node, &opening, content),
+            crate::QuoteStyle::Single => character_literal(f, content),
+            crate::QuoteStyle::Double if can_use_quote(content, '"') => double_quoted(f, content),
+            crate::QuoteStyle::Double | crate::QuoteStyle::Preserve => original_string(f, node, &opening, content),
         }
         return;
     }
     match f.options.quote_style {
-        QuoteStyle::Single if can_use_quote(content, '\'') => single_quoted(f, content),
-        QuoteStyle::Double if can_use_quote(content, '"') => double_quoted(f, content),
-        QuoteStyle::Single | QuoteStyle::Double | QuoteStyle::Preserve => original_string(f, node, &opening, content),
+        crate::QuoteStyle::Single if can_use_quote(content, '\'') => single_quoted(f, content),
+        crate::QuoteStyle::Double if can_use_quote(content, '"') => double_quoted(f, content),
+        crate::QuoteStyle::Single | crate::QuoteStyle::Double | crate::QuoteStyle::Preserve => {
+            original_string(f, node, &opening, content)
+        }
     }
 }
 
 /// The source's delimiters around the content. A `?c` character literal
 /// has an opening and no closing.
-fn original_string(f: &mut Formatter<'_>, node: &StringNode<'_>, opening: &Location<'_>, content: &str) {
+fn original_string(
+    f: &mut crate::format::Formatter<'_>,
+    node: &ruby_prism::StringNode<'_>,
+    opening: &ruby_prism::Location<'_>,
+    content: &str,
+) {
     f.text_of(opening);
     literal_text(f, content);
     if let Some(closing) = node.closing_loc() {
@@ -72,7 +72,7 @@ fn can_use_quote(content: &str, quote: char) -> bool {
 /// String and symbol content. A literal newline restarts the column at
 /// zero and, unlike one in a regex or command string, breaks every
 /// enclosing group.
-fn literal_text(f: &mut Formatter<'_>, text: &str) {
+fn literal_text(f: &mut crate::format::Formatter<'_>, text: &str) {
     for (i, line) in text.split('\n').enumerate() {
         if i > 0 {
             f.b.line(RETURN);
@@ -81,7 +81,7 @@ fn literal_text(f: &mut Formatter<'_>, text: &str) {
     }
 }
 
-fn character_literal(f: &mut Formatter<'_>, content: &str) {
+fn character_literal(f: &mut crate::format::Formatter<'_>, content: &str) {
     match content {
         "'" => f.b.text("'''"),
         "\"" => f.b.text("'\\\"'"),
@@ -95,15 +95,15 @@ fn character_literal(f: &mut Formatter<'_>, content: &str) {
 
 /// The delimiter a bare word from a `%w` literal takes as a plain string
 /// under the quote style, or `None` when neither delimiter holds it verbatim.
-pub fn word_quote(f: &Formatter<'_>, content: &str) -> Option<char> {
+pub fn word_quote(f: &crate::format::Formatter<'_>, content: &str) -> Option<char> {
     let (first, second) = match f.options.quote_style {
-        QuoteStyle::Double => ('"', '\''),
-        QuoteStyle::Single | QuoteStyle::Preserve => ('\'', '"'),
+        crate::QuoteStyle::Double => ('"', '\''),
+        crate::QuoteStyle::Single | crate::QuoteStyle::Preserve => ('\'', '"'),
     };
     [first, second].into_iter().find(|quote| can_use_quote(content, *quote))
 }
 
-pub fn quoted_word(f: &mut Formatter<'_>, quote: char, content: &str) {
+pub fn quoted_word(f: &mut crate::format::Formatter<'_>, quote: char, content: &str) {
     match quote {
         '\'' => single_quoted(f, content),
         _ => double_quoted(f, content),
@@ -115,19 +115,19 @@ pub fn is_bare_symbol(value: &str) -> bool {
     is_label_identifier(value)
 }
 
-fn single_quoted(f: &mut Formatter<'_>, content: &str) {
+fn single_quoted(f: &mut crate::format::Formatter<'_>, content: &str) {
     f.b.text("'");
     literal_text(f, content);
     f.b.text("'");
 }
 
-fn double_quoted(f: &mut Formatter<'_>, content: &str) {
+fn double_quoted(f: &mut crate::format::Formatter<'_>, content: &str) {
     f.b.text("\"");
     literal_text(f, content);
     f.b.text("\"");
 }
 
-pub fn interpolated_string_node(f: &mut Formatter<'_>, node: &InterpolatedStringNode<'_>) {
+pub fn interpolated_string_node(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::InterpolatedStringNode<'_>) {
     let parts = node.parts();
     let Some(opening) = node.opening_loc() else {
         concatenation(f, &parts);
@@ -146,7 +146,7 @@ pub fn interpolated_string_node(f: &mut Formatter<'_>, node: &InterpolatedString
 }
 
 /// Adjacent literals (`'a' 'b'`) always print one per line, joined by `\`.
-fn concatenation(f: &mut Formatter<'_>, parts: &NodeList<'_>) {
+fn concatenation(f: &mut crate::format::Formatter<'_>, parts: &ruby_prism::NodeList<'_>) {
     let mut parts = parts.iter();
     let first = parts.next().expect("concatenation has parts");
     f.node(&first);
@@ -165,14 +165,14 @@ fn concatenation(f: &mut Formatter<'_>, parts: &NodeList<'_>) {
 /// on one source line stay `; `-joined either way; statements on separate
 /// lines, or body comments, always take the broken form, one source line
 /// of statements per line.
-pub fn embedded_statements_node(f: &mut Formatter<'_>, node: &EmbeddedStatementsNode<'_>) {
+pub fn embedded_statements_node(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::EmbeddedStatementsNode<'_>) {
     f.b.text("#{");
     if let Some(statements) = node.statements() {
         let body = statements.body();
         let separate_lines = body
             .iter()
             .zip(body.iter().skip(1))
-            .any(|(a, b)| f.line_of(a.location().end_offset()) != f.line_of(b.location().start_offset()));
+            .any(|(a, b)| f.line_of(a.location().end() as usize) != f.line_of(b.location().start() as usize));
         let comments = f.dangling_body(&statements);
         if separate_lines || !comments.is_empty() {
             f.indent(|f| {
@@ -181,13 +181,13 @@ pub fn embedded_statements_node(f: &mut Formatter<'_>, node: &EmbeddedStatements
             });
             f.b.line(HARD);
         } else {
-            let closing_end = node.closing_loc().end_offset();
+            let closing_end = node.closing_loc().end() as usize;
             let end = body
                 .iter()
                 .filter_map(|statement| heredoc_end_offset(f.source, &statement))
                 .max()
                 .map_or(closing_end, |heredoc_end| heredoc_end.max(closing_end));
-            let spans_lines = f.line_of(node.opening_loc().start_offset()) != f.line_of(end);
+            let spans_lines = f.line_of(node.opening_loc().start() as usize) != f.line_of(end);
             let flat = if spans_lines { None } else { flat_body(f, &body) };
             match flat {
                 Some(docs) => f.b.append(docs),
@@ -208,10 +208,14 @@ pub fn embedded_statements_node(f: &mut Formatter<'_>, node: &EmbeddedStatements
 /// that statements sharing a source line stay `; `-joined; a blank line in
 /// the source before an entry survives. An ignore directive always gets a
 /// blank line before it and copies the next statement from the source.
-fn commented_body(f: &mut Formatter<'_>, body: &NodeList<'_>, comments: &[Comment]) {
+fn commented_body(
+    f: &mut crate::format::Formatter<'_>,
+    body: &ruby_prism::NodeList<'_>,
+    comments: &[crate::comments::Comment],
+) {
     let mut comments = comments.iter().peekable();
     let mut previous_end: Option<usize> = None;
-    let separate = |f: &mut Formatter<'_>, start: usize, previous_end: Option<usize>, blank: bool| {
+    let separate = |f: &mut crate::format::Formatter<'_>, start: usize, previous_end: Option<usize>, blank: bool| {
         if let Some(end) = previous_end {
             f.b.line(HARD);
             if blank || f.line_of(start) - f.line_of(end) > 1 {
@@ -221,7 +225,7 @@ fn commented_body(f: &mut Formatter<'_>, body: &NodeList<'_>, comments: &[Commen
     };
     let mut ignored = false;
     for statement in body.iter() {
-        let start = statement.location().start_offset();
+        let start = statement.location().start() as usize;
         while let Some(comment) = comments.next_if(|c| c.start < start) {
             ignored = f.is_ignore(comment);
             separate(f, comment.start, previous_end, ignored);
@@ -237,7 +241,7 @@ fn commented_body(f: &mut Formatter<'_>, body: &NodeList<'_>, comments: &[Commen
         } else {
             f.node(&statement);
         }
-        previous_end = Some(statement.location().end_offset());
+        previous_end = Some(statement.location().end() as usize);
     }
     for comment in comments {
         separate(f, comment.start, previous_end, false);
@@ -246,7 +250,7 @@ fn commented_body(f: &mut Formatter<'_>, body: &NodeList<'_>, comments: &[Commen
     }
 }
 
-fn joined_body(f: &mut Formatter<'_>, body: &NodeList<'_>) {
+fn joined_body(f: &mut crate::format::Formatter<'_>, body: &ruby_prism::NodeList<'_>) {
     for (i, statement) in body.iter().enumerate() {
         if i > 0 {
             f.b.text("; ");
@@ -258,7 +262,7 @@ fn joined_body(f: &mut Formatter<'_>, body: &NodeList<'_>) {
 /// Builds the joined body into a discarded probe and returns its flat
 /// rendering, or `None` when a forced break (a literal newline) makes a
 /// single line impossible.
-fn flat_body(f: &mut Formatter<'_>, body: &NodeList<'_>) -> Option<doc::Fragment> {
+fn flat_body(f: &mut crate::format::Formatter<'_>, body: &ruby_prism::NodeList<'_>) -> Option<doc::Fragment> {
     let flags = f.b.broken_flags();
     f.b.push_target();
     f.b.open_group();
@@ -270,13 +274,13 @@ fn flat_body(f: &mut Formatter<'_>, body: &NodeList<'_>) -> Option<doc::Fragment
     (!broken).then(|| f.b.flatten(docs))
 }
 
-pub fn embedded_variable_node(f: &mut Formatter<'_>, node: &EmbeddedVariableNode<'_>) {
+pub fn embedded_variable_node(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::EmbeddedVariableNode<'_>) {
     f.b.text("#{");
     f.node(&node.variable());
     f.b.text("}");
 }
 
-pub fn symbol_node(f: &mut Formatter<'_>, node: &SymbolNode<'_>) {
+pub fn symbol_node(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::SymbolNode<'_>) {
     let Some(opening) = quote_opening(f, node) else {
         f.text_of(&node.location());
         return;
@@ -290,24 +294,24 @@ pub fn symbol_node(f: &mut Formatter<'_>, node: &SymbolNode<'_>) {
 
 /// The delimiter of a quoted symbol (`:"`, `'`, `%s(`, ...); `None` for a
 /// bare `:sym` or `sym:`.
-fn quote_opening(f: &Formatter<'_>, node: &SymbolNode<'_>) -> Option<String> {
+fn quote_opening(f: &crate::format::Formatter<'_>, node: &ruby_prism::SymbolNode<'_>) -> Option<String> {
     let opening = f.slice(&node.opening_loc()?).to_owned();
     (opening != ":").then_some(opening)
 }
 
-fn symbol_value(f: &Formatter<'_>, node: &SymbolNode<'_>) -> String {
-    node.value_loc().map(|loc| f.slice(&loc).to_owned()).unwrap_or_default()
+fn symbol_value(f: &crate::format::Formatter<'_>, node: &ruby_prism::SymbolNode<'_>) -> String {
+    f.slice(&node.content_loc()).to_owned()
 }
 
 /// Whether the calls family may print this `=>` key as a label (`a:`).
 /// Bare symbols qualify only when their name is a plain identifier; every
 /// quoted symbol qualifies.
-pub fn symbol_can_be_label(f: &Formatter<'_>, node: &SymbolNode<'_>) -> bool {
+pub fn symbol_can_be_label(f: &crate::format::Formatter<'_>, node: &ruby_prism::SymbolNode<'_>) -> bool {
     quote_opening(f, node).is_some() || is_label_identifier(&symbol_value(f, node))
 }
 
 /// Prints a `:sym` key in label position: `:a` as `a:`, `:"a b"` as `'a b':`.
-pub fn symbol_as_label(f: &mut Formatter<'_>, node: &SymbolNode<'_>) {
+pub fn symbol_as_label(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::SymbolNode<'_>) {
     let value = symbol_value(f, node);
     match quote_opening(f, node) {
         None => {
@@ -329,7 +333,7 @@ pub fn symbol_as_label(f: &mut Formatter<'_>, node: &SymbolNode<'_>) {
 /// Prints a symbol key in rocket position (`=>`), whatever its source
 /// form: `e:` and `"e":` as `:e`, `"a b":` as `:'a b'`, `"a'b":` as
 /// `:"a'b"`.
-pub fn symbol_as_rocket_key(f: &mut Formatter<'_>, node: &SymbolNode<'_>) {
+pub fn symbol_as_rocket_key(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::SymbolNode<'_>) {
     let value = symbol_value(f, node);
     match quote_opening(f, node) {
         None => {
@@ -353,7 +357,7 @@ pub fn symbol_as_rocket_key(f: &mut Formatter<'_>, node: &SymbolNode<'_>) {
 
 /// One `%W[]`/`%I[]` word: its literal parts verbatim, its interpolations
 /// laid out like any other (`#{f("x")}` becomes `#{f('x')}`).
-pub fn interpolated_word(f: &mut Formatter<'_>, parts: &NodeList<'_>) {
+pub fn interpolated_word(f: &mut crate::format::Formatter<'_>, parts: &ruby_prism::NodeList<'_>) {
     for part in parts.iter() {
         match part.as_string_node() {
             Some(s) => f.text_of(&s.content_loc()),
@@ -363,7 +367,10 @@ pub fn interpolated_word(f: &mut Formatter<'_>, parts: &NodeList<'_>) {
 }
 
 /// Prints a `:"#{x}"` key in label position: `"#{x}":`.
-pub fn interpolated_symbol_as_label(f: &mut Formatter<'_>, node: &InterpolatedSymbolNode<'_>) {
+pub fn interpolated_symbol_as_label(
+    f: &mut crate::format::Formatter<'_>,
+    node: &ruby_prism::InterpolatedSymbolNode<'_>,
+) {
     let opening = node.opening_loc().expect("interpolated symbol has an opening");
     let quote = f.slice(&opening).trim_start_matches(':').to_string();
     f.b.text(quote.clone());
@@ -376,16 +383,16 @@ pub fn interpolated_symbol_as_label(f: &mut Formatter<'_>, node: &InterpolatedSy
 
 /// `opening` and `closing` are the source delimiters (`:"`, `%s(`, `'`,
 /// `":`, ...); `label` selects the `'x':` form over `:'x'`.
-fn quoted_symbol(f: &mut Formatter<'_>, opening: &str, value: &str, closing: &str, label: bool) {
+fn quoted_symbol(f: &mut crate::format::Formatter<'_>, opening: &str, value: &str, closing: &str, label: bool) {
     if label && is_label_identifier(value) {
         f.b.text_ref(value);
         f.b.text(":");
         return;
     }
     let quote = match f.options.quote_style {
-        QuoteStyle::Single if can_use_quote(value, '\'') => Some('\''),
-        QuoteStyle::Double if can_use_quote(value, '"') => Some('"'),
-        QuoteStyle::Single | QuoteStyle::Double | QuoteStyle::Preserve => None,
+        crate::QuoteStyle::Single if can_use_quote(value, '\'') => Some('\''),
+        crate::QuoteStyle::Double if can_use_quote(value, '"') => Some('"'),
+        crate::QuoteStyle::Single | crate::QuoteStyle::Double | crate::QuoteStyle::Preserve => None,
     };
     let Some(quote) = quote else {
         f.b.text_ref(opening);
@@ -413,7 +420,7 @@ fn is_label_identifier(value: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
-pub fn interpolated_symbol_node(f: &mut Formatter<'_>, node: &InterpolatedSymbolNode<'_>) {
+pub fn interpolated_symbol_node(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::InterpolatedSymbolNode<'_>) {
     f.text_of(&node.opening_loc().expect("interpolated symbol has an opening"));
     for part in node.parts().iter() {
         f.node(&part);
@@ -421,7 +428,7 @@ pub fn interpolated_symbol_node(f: &mut Formatter<'_>, node: &InterpolatedSymbol
     f.text_of(&node.closing_loc().expect("interpolated symbol has a closing"));
 }
 
-pub fn regular_expression_node(f: &mut Formatter<'_>, node: &RegularExpressionNode<'_>) {
+pub fn regular_expression_node(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::RegularExpressionNode<'_>) {
     let content = f.slice(&node.content_loc());
     let content_loc = node.content_loc();
     regex(
@@ -439,7 +446,10 @@ pub fn regular_expression_node(f: &mut Formatter<'_>, node: &RegularExpressionNo
     );
 }
 
-pub fn interpolated_regular_expression_node(f: &mut Formatter<'_>, node: &InterpolatedRegularExpressionNode<'_>) {
+pub fn interpolated_regular_expression_node(
+    f: &mut crate::format::Formatter<'_>,
+    node: &ruby_prism::InterpolatedRegularExpressionNode<'_>,
+) {
     let parts = node.parts();
     let content = parts_text(f, &parts);
     regex(
@@ -451,7 +461,7 @@ pub fn interpolated_regular_expression_node(f: &mut Formatter<'_>, node: &Interp
     );
 }
 
-pub fn match_last_line_node(f: &mut Formatter<'_>, node: &MatchLastLineNode<'_>) {
+pub fn match_last_line_node(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::MatchLastLineNode<'_>) {
     let content = f.slice(&node.content_loc());
     let content_loc = node.content_loc();
     regex(
@@ -469,7 +479,10 @@ pub fn match_last_line_node(f: &mut Formatter<'_>, node: &MatchLastLineNode<'_>)
     );
 }
 
-pub fn interpolated_match_last_line_node(f: &mut Formatter<'_>, node: &InterpolatedMatchLastLineNode<'_>) {
+pub fn interpolated_match_last_line_node(
+    f: &mut crate::format::Formatter<'_>,
+    node: &ruby_prism::InterpolatedMatchLastLineNode<'_>,
+) {
     let parts = node.parts();
     let content = parts_text(f, &parts);
     regex(
@@ -482,14 +495,14 @@ pub fn interpolated_match_last_line_node(f: &mut Formatter<'_>, node: &Interpola
 }
 
 /// Concatenated source of the literal parts, used only to choose delimiters.
-fn parts_text(f: &Formatter<'_>, parts: &NodeList<'_>) -> String {
+fn parts_text(f: &crate::format::Formatter<'_>, parts: &ruby_prism::NodeList<'_>) -> String {
     parts
         .iter()
         .filter_map(|part| part.as_string_node().map(|string| f.slice(&string.content_loc())))
         .collect()
 }
 
-fn regex_parts(f: &mut Formatter<'_>, parts: &NodeList<'_>, unescape_slash: bool) {
+fn regex_parts(f: &mut crate::format::Formatter<'_>, parts: &ruby_prism::NodeList<'_>, unescape_slash: bool) {
     for part in parts.iter() {
         match part.as_string_node() {
             Some(s) => {
@@ -507,11 +520,11 @@ fn regex_parts(f: &mut Formatter<'_>, parts: &NodeList<'_>, unescape_slash: bool
 /// `content` is the literal text between the delimiters; `body` prints it,
 /// unescaping `\/` when asked to.
 fn regex(
-    f: &mut Formatter<'_>,
-    opening_loc: &Location<'_>,
-    closing_loc: &Location<'_>,
+    f: &mut crate::format::Formatter<'_>,
+    opening_loc: &ruby_prism::Location<'_>,
+    closing_loc: &ruby_prism::Location<'_>,
     content: &str,
-    body: impl FnOnce(&mut Formatter<'_>, bool),
+    body: impl FnOnce(&mut crate::format::Formatter<'_>, bool),
 ) {
     let opening = f.slice(opening_loc).to_owned();
     let closing = f.slice(closing_loc).to_owned();
@@ -545,12 +558,12 @@ fn regex(
     f.b.text_ref(flags);
 }
 
-pub fn xstring_node(f: &mut Formatter<'_>, node: &XStringNode<'_>) {
+pub fn xstring_node(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::XStringNode<'_>) {
     let opening = node.opening_loc();
     if is_heredoc(f, &opening) {
         let body = node.content_loc();
         heredoc(f, &opening, &node.closing_loc(), |f| {
-            f.source_lines(body.start_offset(), body.end_offset(), return_line)
+            f.source_lines(body.start() as usize, body.end() as usize, return_line)
         });
         return;
     }
@@ -559,7 +572,7 @@ pub fn xstring_node(f: &mut Formatter<'_>, node: &XStringNode<'_>) {
     f.b.text("`");
 }
 
-pub fn interpolated_xstring_node(f: &mut Formatter<'_>, node: &InterpolatedXStringNode<'_>) {
+pub fn interpolated_xstring_node(f: &mut crate::format::Formatter<'_>, node: &ruby_prism::InterpolatedXStringNode<'_>) {
     let opening = node.opening_loc();
     let parts = node.parts();
     if is_heredoc(f, &opening) {
@@ -578,7 +591,7 @@ pub fn interpolated_xstring_node(f: &mut Formatter<'_>, node: &InterpolatedXStri
     f.b.text("`");
 }
 
-fn is_heredoc(f: &Formatter<'_>, opening: &Location<'_>) -> bool {
+fn is_heredoc(f: &crate::format::Formatter<'_>, opening: &ruby_prism::Location<'_>) -> bool {
     f.slice(opening).starts_with("<<")
 }
 
@@ -586,15 +599,15 @@ fn is_heredoc(f: &Formatter<'_>, opening: &Location<'_>) -> bool {
 /// to the end of the current line, after any trailing comment, and never
 /// force the enclosing groups to break.
 fn heredoc(
-    f: &mut Formatter<'_>,
-    opening: &Location<'_>,
-    closing: &Location<'_>,
-    body: impl FnOnce(&mut Formatter<'_>),
+    f: &mut crate::format::Formatter<'_>,
+    opening: &ruby_prism::Location<'_>,
+    closing: &ruby_prism::Location<'_>,
+    body: impl FnOnce(&mut crate::format::Formatter<'_>),
 ) {
     f.text_of(opening);
-    let closing_start = closing.start_offset();
-    let closing_end =
-        closing.end_offset() - usize::from(f.source[closing.start_offset()..closing.end_offset()].ends_with(b"\n"));
+    let closing_start = closing.start() as usize;
+    let closing_end = closing.end() as usize
+        - usize::from(f.source[closing.start() as usize..closing.end() as usize].ends_with(b"\n"));
     f.line_suffix(HEREDOC_PRIORITY, |f| {
         return_line(f);
         body(f);
@@ -604,12 +617,16 @@ fn heredoc(
 
 /// Prism excludes the whitespace a `<<~` heredoc dedents from its parts, so
 /// the body is walked from the source with each part printed in place.
-fn heredoc_parts(f: &mut Formatter<'_>, parts: &NodeList<'_>, closing: &Location<'_>) {
-    let end = closing.start_offset();
-    let first = parts.iter().next().map_or(end, |part| part.location().start_offset());
+fn heredoc_parts(
+    f: &mut crate::format::Formatter<'_>,
+    parts: &ruby_prism::NodeList<'_>,
+    closing: &ruby_prism::Location<'_>,
+) {
+    let end = closing.start() as usize;
+    let first = parts.iter().next().map_or(end, |part| part.location().start() as usize);
     let mut cursor = f.source[..first].iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
     for part in parts.iter() {
-        let (start, part_end) = (part.location().start_offset(), part.location().end_offset());
+        let (start, part_end) = (part.location().start() as usize, part.location().end() as usize);
         if part.as_string_node().is_some() {
             f.source_lines(cursor, part_end, return_line);
         } else {
@@ -624,16 +641,16 @@ fn heredoc_parts(f: &mut Formatter<'_>, parts: &NodeList<'_>, closing: &Location
 /// End offset of the last heredoc closing identifier inside `node`, for
 /// statement spacing. Heredocs under an array, hash, or parentheses literal
 /// do not extend the containing statement past its closing bracket.
-pub fn heredoc_end_offset(source: &[u8], node: &Node<'_>) -> Option<usize> {
+pub fn heredoc_end_offset(source: &[u8], node: &ruby_prism::Node<'_>) -> Option<usize> {
     struct Finder<'s> {
         source: &'s [u8],
         end: Option<usize>,
     }
     impl<'s> Finder<'s> {
-        fn record(&mut self, opening: &Location<'_>, closing: &Location<'_>) {
-            if self.source[opening.start_offset()..opening.end_offset()].starts_with(b"<<") {
-                let text = &self.source[closing.start_offset()..closing.end_offset()];
-                let end = closing.end_offset() - usize::from(text.ends_with(b"\n"));
+        fn record(&mut self, opening: &ruby_prism::Location<'_>, closing: &ruby_prism::Location<'_>) {
+            if self.source[opening.start() as usize..opening.end() as usize].starts_with(b"<<") {
+                let text = &self.source[closing.start() as usize..closing.end() as usize];
+                let end = closing.end() as usize - usize::from(text.ends_with(b"\n"));
                 self.end = self.end.max(Some(end));
             }
         }
@@ -642,21 +659,21 @@ pub fn heredoc_end_offset(source: &[u8], node: &Node<'_>) -> Option<usize> {
         fn visit_array_node(&mut self, _: &ruby_prism::ArrayNode<'pr>) {}
         fn visit_hash_node(&mut self, _: &ruby_prism::HashNode<'pr>) {}
         fn visit_parentheses_node(&mut self, _: &ruby_prism::ParenthesesNode<'pr>) {}
-        fn visit_string_node(&mut self, node: &StringNode<'pr>) {
+        fn visit_string_node(&mut self, node: &ruby_prism::StringNode<'pr>) {
             if let (Some(opening), Some(closing)) = (node.opening_loc(), node.closing_loc()) {
                 self.record(&opening, &closing);
             }
         }
-        fn visit_x_string_node(&mut self, node: &XStringNode<'pr>) {
+        fn visit_x_string_node(&mut self, node: &ruby_prism::XStringNode<'pr>) {
             self.record(&node.opening_loc(), &node.closing_loc());
         }
-        fn visit_interpolated_string_node(&mut self, node: &InterpolatedStringNode<'pr>) {
+        fn visit_interpolated_string_node(&mut self, node: &ruby_prism::InterpolatedStringNode<'pr>) {
             if let (Some(opening), Some(closing)) = (node.opening_loc(), node.closing_loc()) {
                 self.record(&opening, &closing);
             }
             ruby_prism::visit_interpolated_string_node(self, node);
         }
-        fn visit_interpolated_x_string_node(&mut self, node: &InterpolatedXStringNode<'pr>) {
+        fn visit_interpolated_x_string_node(&mut self, node: &ruby_prism::InterpolatedXStringNode<'pr>) {
             self.record(&node.opening_loc(), &node.closing_loc());
             ruby_prism::visit_interpolated_x_string_node(self, node);
         }
@@ -671,7 +688,7 @@ pub fn heredoc_end_offset(source: &[u8], node: &Node<'_>) -> Option<usize> {
 /// A `RETURN` line that does not propagate a break to enclosing groups, so
 /// a heredoc argument leaves its call flat. Both branches are identical, so
 /// the printer emits the line in either mode.
-fn return_line(f: &mut Formatter<'_>) {
+fn return_line(f: &mut crate::format::Formatter<'_>) {
     let line = f.b.line_fragment(RETURN);
     f.b.close_if_break(line, line);
 }

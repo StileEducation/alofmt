@@ -21,14 +21,14 @@ end
 begin
     b
 rescue Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,
-              Bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb => e
+       Bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb => e
     c
 end
 begin
     b
 rescue Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,
-              Bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,
-              Ccccccccccccccccc => e
+       Bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,
+       Ccccccccccccccccc => e
     c
 end
 begin

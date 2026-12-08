@@ -1,23 +1,26 @@
 use std::fs;
 use std::io::Write;
-use std::path::PathBuf;
-use std::process::{Command, Output, Stdio};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::UNIX_EPOCH;
 
-fn alofmt(arguments: &[&str], stdin: &[u8]) -> Output {
+fn alofmt(arguments: &[&str], stdin: &[u8]) -> std::process::Output {
     run_alofmt(arguments, stdin, None, true)
 }
 
-fn run_alofmt(arguments: &[&str], stdin: &[u8], directory: Option<&std::path::Path>, no_config: bool) -> Output {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_alofmt"));
+fn run_alofmt(
+    arguments: &[&str],
+    stdin: &[u8],
+    directory: Option<&std::path::Path>,
+    no_config: bool,
+) -> std::process::Output {
+    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_alofmt"));
     if no_config {
         command.arg("--no-config");
     }
     command
         .args(arguments)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
     if let Some(directory) = directory {
         command.current_dir(directory);
     }
@@ -32,7 +35,7 @@ fn run_alofmt(arguments: &[&str], stdin: &[u8], directory: Option<&std::path::Pa
 }
 
 #[test]
-fn discovers_configuration_and_applies_cli_overrides_last() {
+fn test_discovers_configuration_and_applies_cli_overrides_last() {
     let root = temporary_directory("config");
     fs::write(root.join(".alofmt.toml"), "quote_style = \"double\"\n").expect("write config");
 
@@ -54,8 +57,8 @@ fn discovers_configuration_and_applies_cli_overrides_last() {
     fs::remove_dir_all(root).expect("remove test directory");
 }
 
-fn temporary_directory(test: &str) -> PathBuf {
-    let nonce = SystemTime::now()
+fn temporary_directory(test: &str) -> std::path::PathBuf {
+    let nonce = std::time::SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .expect("clock after epoch")
         .as_nanos();
@@ -65,7 +68,7 @@ fn temporary_directory(test: &str) -> PathBuf {
 }
 
 #[test]
-fn formats_standard_input_and_honours_style_flags() {
+fn test_formats_standard_input_and_honours_style_flags() {
     let output = alofmt(&["--quote-style", "preserve", "-"], b"x=\"hello\"\n");
 
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
@@ -74,7 +77,7 @@ fn formats_standard_input_and_honours_style_flags() {
 }
 
 #[test]
-fn applies_call_policy_flags() {
+fn test_applies_call_policy_flags() {
     let output = alofmt(
         &[
             "--method-call-with-args-parentheses",
@@ -100,7 +103,7 @@ fn applies_call_policy_flags() {
 }
 
 #[test]
-fn applies_omit_policy_flags() {
+fn test_applies_omit_policy_flags() {
     let output = alofmt(
         &[
             "--method-call-with-args-parentheses",
@@ -122,7 +125,7 @@ fn applies_omit_policy_flags() {
 }
 
 #[test]
-fn check_on_standard_input_uses_documented_exit_statuses() {
+fn test_check_on_standard_input_uses_documented_exit_statuses() {
     let changed = alofmt(&["--check", "--quiet", "-"], b"x=1\n");
     let clean = alofmt(&["--check", "--quiet", "-"], b"x = 1\n");
 
@@ -133,7 +136,7 @@ fn check_on_standard_input_uses_documented_exit_statuses() {
 }
 
 #[test]
-fn write_walks_directories_and_respects_gitignore() {
+fn test_write_walks_directories_and_respects_gitignore() {
     let root = temporary_directory("walk");
     fs::create_dir(root.join(".git")).expect("create repository marker");
     fs::write(root.join(".gitignore"), b"ignored.rb\n").expect("write ignore file");
@@ -149,7 +152,7 @@ fn write_walks_directories_and_respects_gitignore() {
 }
 
 #[test]
-fn refuses_ambiguous_multi_file_stdout() {
+fn test_refuses_ambiguous_multi_file_stdout() {
     let root = temporary_directory("multiple");
     let first = root.join("a.rb");
     let second = root.join("b.rb");
@@ -170,7 +173,7 @@ fn refuses_ambiguous_multi_file_stdout() {
 }
 
 #[test]
-fn parse_failures_are_reported_without_rewriting_the_file() {
+fn test_parse_failures_are_reported_without_rewriting_the_file() {
     let root = temporary_directory("parse-error");
     let path = root.join("invalid.rb");
     let source = b"def broken(\n";

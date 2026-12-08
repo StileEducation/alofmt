@@ -39,9 +39,9 @@ foo(())
         bbbbbbbbb
 ).c
 foo (
-            a
-            b
-        )
+        a
+        b
+    )
 defined?(a)
 defined?(a)
 defined?(a.b)

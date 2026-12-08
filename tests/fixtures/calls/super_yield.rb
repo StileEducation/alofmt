@@ -14,10 +14,10 @@ def m
     super(1) do end
     super 1 do x end
     super aaaaaaaaaaaaaaaaaaaa,
-                bbbbbbbbbbbbbbbbbbbbbbbb,
-                cccccccccccccccccccccc,
-                dddddddddddddddd,
-                eeeeeeeeeee
+          bbbbbbbbbbbbbbbbbbbbbbbb,
+          cccccccccccccccccccccc,
+          dddddddddddddddd,
+          eeeeeeeeeee
     super(
         aaaaaaaaaaaaaaaaaaaa,
         bbbbbbbbbbbbbbbbbbbbbbbb,
@@ -39,14 +39,14 @@ def m
         dddddddddddd,
     ) do x end
     super foo(
-                    aaaaaaaaaaaaaaaaaaaa,
-                    bar(
-                        bbbbbbbbbbbbbbbbbbbbbbbb,
-                        cccccccccccccccccccccc,
-                        dddddddddddd,
-                        eeeeeeeeeee,
-                    ),
-                )
+              aaaaaaaaaaaaaaaaaaaa,
+              bar(
+                  bbbbbbbbbbbbbbbbbbbbbbbb,
+                  cccccccccccccccccccccc,
+                  dddddddddddd,
+                  eeeeeeeeeee,
+              ),
+          )
     yield
     yield 1
     yield(1, 2)

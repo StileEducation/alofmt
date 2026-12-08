@@ -20,46 +20,46 @@ in Foo[{ a: }]
 in a: [1, 2]
 in a: [b, c] => d
 in aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: {
-          bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: Integer,
-          cccccccccccccccccccccccccc: String
-      }
+       bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: Integer,
+       cccccccccccccccccccccccccc: String
+   }
 in aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: Integer
 in {
-          aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: Integer,
-          bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: String,
-          **rest
-      }
+       aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: Integer,
+       bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: String,
+       **rest
+   }
 in {
-          aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: Integer,
-          bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: String,
-          **nil
-      }
+       aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: Integer,
+       bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: String,
+       **nil
+   }
 in {
-          very_long_key_name_one: String => first_value,
-          very_long_key_name_two: Integer => second
-      } if some_guard_condition_here?(first_value)
+       very_long_key_name_one: String => first_value,
+       very_long_key_name_two: Integer => second
+   } if some_guard_condition_here?(first_value)
     m
 in {
-          a: [b, c],
-          bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 1
-      }
+       a: [b, c],
+       bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 1
+   }
 in {
-          a: { b: 1, c: 2 },
-          bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 1
-      }
+       a: { b: 1, c: 2 },
+       bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 1
+   }
 in {
-          aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: [
-              bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,
-              ccccccccccccccccccccccccccccccc,
-              ddddddddddddddddddddddddd
-          ],
-          e: 1
-      }
+       aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: [
+           bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,
+           ccccccccccccccccccccccccccccccc,
+           ddddddddddddddddddddddddd
+       ],
+       e: 1
+   }
 in a: {
-          bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 1,
-          ccccccccccccccccccccccccccccccc: 2,
-          dddddddddddddddddddddddddd: 3
-      }
+       bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 1,
+       ccccccccccccccccccccccccccccccc: 2,
+       dddddddddddddddddddddddddd: 3
+   }
 in a: Integer =>
-          iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii
+       iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii
 end
